@@ -107,3 +107,12 @@ MLX LM: https://github.com/ml-explore/mlx-lm, MIT License. Context explanations 
 The default Japanese dictionary is Kotoba Atlas 1.0.0, German with English fallback. It incorporates WaDoku, JMdict/Jitendex, Wiktionary and the other open sources listed in its [full data notices and licenses](https://github.com/Somamill/kotoba-atlas/blob/main/DATA-LICENSES.md). Those notices, the source manifest and WaDoku terms are bundled in SQLite metadata. See [integration notes](docs/DICTIONARY.md). Dictionary data licensing remains separate from application code.
 
 Mac Settings uses the [shared Credits data and social icons](https://github.com/Somamill/dot-brand-kit/tree/000c948432a8f027bd314cbf00928175863fa6fc/foundation) from dot-brand-kit. The Ko-fi and Reddit marks identify their destinations.
+
+## Direct-download macOS runtime
+
+The signed DMG includes Node.js 24.22.3 (MIT and bundled dependency notices), CPython 3.13.18 from Astral's python-build-standalone release 20261124 (PSF and bundled dependency notices), yt-dlp 2026.11.23 (Unlicense), yt-dlp-ejs 0.8.0 (see the wheel's license notices) and FFmpeg 8.1.3 (LGPL 2.1 or later). Notices accompany the binaries or Python packages. The exact download locations, checksums and FFmpeg build flags are in [desktop/bundle-tools.sh](desktop/bundle-tools.sh). The corresponding unmodified FFmpeg source archive is distributed alongside the signed DMG.
+
+- Node.js source: https://nodejs.org/dist/v24.22.3/
+- Python build and source information: https://github.com/astral-sh/python-build-standalone/releases/tag/20261124
+- YouTube extraction tools: https://github.com/yt-dlp/yt-dlp and https://github.com/yt-dlp/ejs
+- FFmpeg source: https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz

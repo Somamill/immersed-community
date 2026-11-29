@@ -110,7 +110,7 @@ function desktopSetup(home, root) {
     createHash("sha256").update(fs.readFileSync(path.join(root, file))).digest("hex")).join(":")).digest("hex");
   const fileHash = file => createHash("sha256").update(fs.readFileSync(path.join(root, file))).digest("hex");
   const data = name => path.join(home, ".data", name);
-  const python = fs.existsSync("/opt/homebrew/bin/python3.13") ? "/opt/homebrew/bin/python3.13" : "python3";
+  const python = process.env.IMMERSED_BASE_PYTHON || (fs.existsSync("/opt/homebrew/bin/python3.13") ? "/opt/homebrew/bin/python3.13" : "python3");
   const pipEnv = { ...process.env, PIP_DEFAULT_TIMEOUT: "12", PIP_RETRIES: "1" };
   const dependencyHash = fileHash("desktop/package-lock.json");
   const installed = dir => {
@@ -147,7 +147,7 @@ function desktopSetup(home, root) {
       commands() {
         fs.mkdirSync(cached, { recursive: true });
         for (const file of ["package.json", "package-lock.json"]) fs.copyFileSync(path.join(root, "desktop", file), path.join(cached, file));
-        return [["npm", "ci", "--prefer-offline", "--fetch-retries=0", "--fetch-timeout=15000", "--omit=dev", "--prefix", cached]];
+        return [["/bin/sh", "-c", 'cd "$1" && exec npm ci --prefer-offline --fetch-retries=0 --fetch-timeout=15000 --omit=dev --ignore-scripts --no-audit --no-fund', "immersed-setup", cached]];
       },
     },
     dictionary: {
@@ -175,7 +175,7 @@ function desktopSetup(home, root) {
       commands() {
         getSpeechRevision();
         return [
-          ...(!fs.existsSync(speechPython) ? [[python, "-m", "venv", path.join(home, ".venv")]] : []),
+          ...(!fs.existsSync(speechPython) ? [[python, "-m", "venv", "--clear", path.join(home, ".venv")]] : []),
           [speechPython, "-m", "pip", "install", "-r", path.join(root, "desktop/requirements-speech.txt")],
           [speechPython, "-m", "pip", "check"],
         ];

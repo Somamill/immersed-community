@@ -1,6 +1,6 @@
 # Immersed community edition
 
-This public repository owns the Apple Silicon AppKit/WebKit Mac app, localhost Node service, and local Python speech and context workers. Homebrew and direct releases share this source and version. The private narai. Store apps ship independently. Keep Store source, credentials, and review evidence outside this repository.
+This public repository owns the Apple Silicon AppKit/WebKit Mac app, localhost Node service, and local Python speech and context workers. Homebrew and direct releases share this source and version. The direct DMG bundles checksum-pinned runtime tools in Resources, and Homebrew manages dependencies for the source formula. The private narai. Store apps ship independently. Keep Store source, credentials, and review evidence outside this repository.
 
 The native window and install entry points live in `desktop/NativeApp.swift`, `desktop/launch.sh`, `desktop/install-app.sh`, and `Formula/immersed-mac.rb`. The study UI and its shared credits are in `desktop/index.html`, `desktop/study.js`, `desktop/study.css`, `desktop/macos-app/credits/`, and `branding/dot/`. The community interface uses English. The learning language and Atlas definitions are independent of interface language.
 

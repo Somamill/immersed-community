@@ -1,16 +1,18 @@
 # immersed. for Apple Silicon Mac
 
-immersed. is a compiled arm64 AppKit application with an embedded WebKit study interface and YouTube player. It opens its own Mac window. Homebrew manages its local Node, Python, FFmpeg and yt-dlp dependencies; MLX runs speech recognition on Apple Silicon. GitHub provides a Developer ID signed and Apple-notarized DMG; Homebrew also provides a local source installation.
+immersed. is a compiled arm64 AppKit application with an embedded WebKit study interface and YouTube player. It opens its own Mac window. The direct download includes Node, Python, FFmpeg and yt-dlp. Homebrew manages those tools for its source installation, and MLX runs speech recognition on Apple Silicon. GitHub provides a Developer ID signed and Apple-notarized DMG; Homebrew also provides a local source installation.
 
 ## Discover Japanese conversations
 
 Use **Discover** in the Mac toolbar to browse Conversations, Podcasts, Interviews, Books & culture, Everyday life and Ideas. The top search field searches Discover or opens a pasted YouTube link in the embedded player. **Watch** returns to the current player without replacing its media.
 
-Discover shares **Original Japanese only**, **Hide Shorts** and **Minimum video length** (Any, 15+, 30+, 60+ minutes) with Settings. Unknown or non-Japanese source-language metadata is excluded while the original-language filter is on. The app currently studies Japanese; discovery follows that language.
-
-**Conversation first** is enabled by default. It biases searches toward spoken discussion, ranks podcast/interview titles higher, and filters recognizable background music and gameplay. Turn it off for broader searches. This uses titles and channel metadata, so it cannot guarantee that every result is entirely speech. Results appear progressively as original-language checks finish, and matching searches are cached for five minutes.
+Use the length dropdown beside the topics to select Any length, 15+, 30+, or 60+ minutes. Topic browsing prioritizes spoken Japanese. When YouTube omits original-audio metadata, topic browsing uses Japanese titles as a fallback. Manual search follows the **Original Japanese only** setting. **Hide Shorts** applies to both.
 
 ## Install and launch
+
+Download the [latest Apple Silicon DMG](https://github.com/Somamill/immersed-community/releases/latest), open it, and drag Immersed into Applications. Open it from Applications. The DMG requires macOS 13.5 or later. For an update, quit Immersed and replace the copy you normally open. Your library, settings and progress stay in Application Support.
+
+### Homebrew
 
 ```sh
 brew tap Somamill/immersed-community https://github.com/Somamill/immersed-community.git
@@ -18,7 +20,7 @@ brew install Somamill/immersed-community/immersed-mac
 immersed-mac
 ```
 
-The first command launch creates `~/Applications/immersed.app`. Open **immersed.** from Finder, Spotlight or Launchpad afterward. Initial setup installs the local dictionaries, context database and speech runtime. Speech models download on first use; prepare them before going offline. Subsequent starts reuse dependencies, dictionaries, models and transcripts. Quit immersed. before updating with `brew upgrade --fetch-HEAD Somamill/immersed-community/immersed-mac`.
+The first command launch creates `~/Applications/immersed.app`. Open **immersed.** from Finder, Spotlight or Launchpad afterward. Dictionary, context and speech resources download when needed. Speech models download on first use; prepare them before going offline. Subsequent starts reuse dependencies, dictionaries, models and transcripts. Quit immersed. before updating with `brew upgrade --fetch-HEAD Somamill/immersed-community/immersed-mac`.
 
 Stable releases now use a checksummed GitHub source artifact. For an ordinary stable installation, update with `brew update && brew upgrade Somamill/immersed-community/immersed-mac`. Existing `--HEAD` installations can continue using `brew upgrade --fetch-HEAD Somamill/immersed-community/immersed-mac`. Both install the full AppKit/WebKit edition, preserving Netflix, Whisper, dictionary, local media, audiobook and saved-word features. Reopening a current Homebrew build reuses its native binary instead of recompiling Swift every time.
 
@@ -30,9 +32,9 @@ The Homebrew launcher installs a whole app bundle from a staging directory on th
 
 ### DMG and signing
 
-GitHub releases include `immersed-<version>-arm64.dmg` and matching SHA-256 files. The app in the DMG bundles the same full backend source; it still requires Homebrew's Node, Python 3.13, FFmpeg and yt-dlp. It is not a standalone offline runtime. Keep a single copy of the app in Applications or `~/Applications` to avoid duplicate Spotlight entries. Existing dictionaries, speech models and listening positions stay under the same application support directory.
+GitHub releases include `immersed-<version>-arm64.dmg` and matching SHA-256 files. Beginning with v0.22.15, the DMG includes Node, Python 3.13, FFmpeg/ffprobe, yt-dlp and its JavaScript support for YouTube extraction. It opens without Homebrew. A network connection is needed to play online videos and download dictionary data and speech models. Keep a single copy of the app in Applications or `~/Applications` to avoid duplicate Spotlight entries. Existing dictionaries, speech models and listening positions stay under the same application support directory.
 
-Build with `/bin/sh desktop/build-dmg.sh`. Setting `IMMERSED_SIGN_IDENTITY` to a **Developer ID Application** identity signs the app with hardened runtime and signs the disk image. The release script rejects App Store signing identities for this route. Notarize with `xcrun notarytool submit`, wait for Apple's Accepted result, and staple the app/disk image before describing a download as notarized. Signing keys and API credentials are never packaged or committed.
+Build with `/bin/sh desktop/build-dmg.sh`. The builder assembles the checksum-pinned tools, compiles FFmpeg and produces a separate source archive for Homebrew. Include `ffmpeg-8.1.3.tar.xz` from the tool cache alongside the signed DMG for the exact FFmpeg source. Setting `IMMERSED_SIGN_IDENTITY` to a **Developer ID Application** identity signs the app with hardened runtime and signs the disk image. The release script rejects App Store signing identities for this route. Notarize with `xcrun notarytool submit`, wait for Apple's Accepted result, and staple the app/disk image before describing a download as notarized. Signing keys and API credentials are never packaged or committed.
 
 On 2026-11-14, the signed-in Apple Developer website issued **Developer ID Application: Max Miller (YJH8WWUVF3)**. The API/Xcode Admin restriction did not prevent issuance through that browser session. The website accepted the prepared public CSR with the standard `.certSigningRequest` filename; its matching private key remains local. The v0.22.1 DMG is now signed with hardened runtime, accepted by Apple's notary service, and stapled. Both the installed app and DMG passed Gatekeeper as **Notarized Developer ID**. The previous unsigned DMG asset and checksum were replaced with the verified signed download; the Homebrew source archive is unchanged.
 

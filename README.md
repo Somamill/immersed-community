@@ -60,7 +60,9 @@ Screenshots from the native Mac community app, using original sample media.
 
 ## Install or update on Mac
 
-[Download the signed Apple Silicon release](https://github.com/Somamill/immersed-community/releases/latest), or install the community edition with Homebrew:
+**[Download Immersed for Apple Silicon](https://github.com/Somamill/immersed-community/releases/latest)**. Open the DMG, drag Immersed into Applications, then open it from Applications. The direct download includes its runtime tools and requires macOS 13.5 or later.
+
+If you use Homebrew, you can also install the community edition from Terminal:
 
 ```sh
 brew tap Somamill/immersed-community https://github.com/Somamill/immersed-community.git
@@ -77,7 +79,7 @@ brew update
 brew upgrade Somamill/immersed-community/immersed-mac
 ```
 
-The app opens before optional setup. Dictionary, context and speech tools prepare when needed. Settings shows progress and lets you retry a failed setup or check for app updates. See the [Mac guide](docs/MACOS.md) for DMG runtime requirements, HEAD updates, and provider limits.
+The app opens before optional setup. Dictionary, context and speech tools prepare when needed. Settings shows progress and lets you retry a failed setup or check for app updates. See the [Mac guide](docs/MACOS.md) for HEAD updates and provider limits.
 
 ## iPhone and iPad
 
