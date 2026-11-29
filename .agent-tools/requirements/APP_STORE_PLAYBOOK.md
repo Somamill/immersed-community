@@ -12,6 +12,8 @@ Follow the [app version and Git naming rules](AGENT_DEVELOPMENT.md#app-version-a
 
 Keep app versions and release timing independent. Align suite typography, spacing, semantic colors, tone and release terminology through the adopted dot. kit; retain read.'s reading identity, sovo.'s listening identity and Immersed.'s learning identity. Do not rename bundle IDs, URL schemes or data locations. Never delay a necessary safety/bug fix solely to synchronize campaigns.
 
+Before an iOS submission or resubmission, run the [App Store Compliance preflight](TOOL_CATALOG.md#store-compliance-preflight) on the release checkout when available. Confirm applicable findings against Apple's current requirements, the selected build, and App Store Connect. Keep native review evidence and owner authorization in the release process.
+
 ## 2. Three different public asset types
 
 | Asset | Purpose | Required evidence |
@@ -36,6 +38,8 @@ Use original, licensed or demonstrably redistributable sample media. Avoid perso
 
 Retain the raw captures, editable composition sources, export instructions and an asset manifest in the app's established marketing/release layout. Record build/source, device/OS, locale, feature, capture method, sample-content rights and export dimensions/hash. Keep private review media and credentials out of public Git. Use existing large-asset storage conventions rather than committing duplicate rendered videos.
 
+**Rounded corners are required on public App Store release artwork.** Round the corners of visible app captures, device frames and inset image panels within the composition. Apply this to every screenshot card, including reused cards, and to other eligible still artwork and preview poster designs where Apple permits framing. Export a full rectangular image with an opaque background at the required dimensions. Keep controls and essential text clear of the corner mask. Inspect all platforms and localizations at full size and at thumbnail size before submission. Preserve raw captures and private App Review evidence as recorded.
+
 ## 4. Video and visual tooling
 
 Load Impeccable and Hallmark for screenshot/marketing design and copy review; preserve the established app identity. For video production load Hyperframes and its required render workflow. Native capture comes first; use the owner's approved background capture tools. If a necessary tool is unavailable, report it instead of inventing a capture or silently switching to a personal screen session. Keep these tools outside app runtime dependencies.
@@ -52,7 +56,7 @@ Choose search intent from the target users' actual problem and verified features
 
 Keep keyword terms relevant and comma-separated; avoid duplicates already covered by name/subtitle/category, filler and unauthorized competitor/trademark terms. Promotional text is for timely value, not keyword stuffing; Apple says it does not affect search ranking. Write a clear opening description, scannable feature benefits, requirements and honest limitations. Do not promise free supplied books/videos, universal sync, AI, DRM access or offline behavior without verification. Keep monetization, privacy, support and What's New consistent with the actual release.
 
-Select supported locales based on the product's real audience and ability to support them; en-US, de-DE and ja-JP are candidates, not an automatic promise of translated app UI. Native-language review must check search phrasing, cultural fit, line breaks and screenshot readability. Clearly disclose interface-language limits. Do not mechanically translate a comma list or claim one locale's search results prove another's demand.
+Select supported locales based on the product's real audience and ability to support them; en-US, de-DE and ja-JP are candidates, not an automatic promise of translated app UI. Check localized search phrasing, cultural fit, line breaks and screenshot readability. AI translations and internal agent checks are accepted. External language review is optional. Clearly disclose interface-language limits. Do not mechanically translate a comma list or claim one locale's search results prove another's demand.
 
 ### What’s New for every app update
 
@@ -118,7 +122,7 @@ Audience / core outcome / feature-to-evidence coverage and limitations:
 Locales / name / subtitle / keywords / category / description / promo / What's New:
 Screenshot story (order, benefit, real capture, build/device/OS, locale, rights):
 Previews and creative assets (separate types, editable source, eligibility):
-Export dimensions/format/hash / rendered review / upload IDs and processing:
+Export dimensions/format/hash / rounded corners checked in all still artwork / rendered review / upload IDs and processing:
 App Store Connect fields and assets complete / declarations and URLs checked:
 Private physical-device review demo and reviewer steps, if requested:
 PPO / CPP / analytics / reviews / events / featuring: choice and reason:
