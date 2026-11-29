@@ -105,7 +105,7 @@ test("MP4/M4B-style local media flows work while all remote requests are blocked
     await page.goto("/");
     await page.locator("#fileInput").setInputFiles(audio);
     await expect(page.locator(".audioBook h2")).toHaveText("日本語.m4b");
-    await expect(page.locator("#count")).toHaveText("1 segments");
+    await expect.poll(() => page.evaluate(() => window.eval("cues.length"))).toBe(1);
     await page.locator("#play").click();
     await expect
       .poll(() =>
@@ -696,7 +696,8 @@ test("opening a video clears its URL and saving offline keeps playback in place"
   await page.getByRole("textbox",{name:"Search YouTube or paste a video link"}).fill("https://www.youtube.com/watch?v=5C3hh2fO4mE&t=6m4s");
   await page.locator("#search").getByRole("button").click();
   await expect(page.locator("#query")).toHaveValue("");
-  await expect(page.locator("#count")).toContainText("1 segments");
+  await expect.poll(() => page.evaluate(() => window.eval("cues.length"))).toBe(1);
+  await expect(page.locator(".studyHead")).toHaveText("Watch & read");
   await expect(page.locator("#status")).toBeEmpty();
   await page.getByRole("button",{name:"Save video for offline playback",exact:true}).click();
   await expect(page.locator("#downloadLabel")).toHaveText("Saved offline ✓");
@@ -875,7 +876,7 @@ test('returning to a paused preparation requires an explicit resume',async({page
  await expect(resume).toBeVisible();
  expect(posts).toBe(1);
  await resume.click();
- await expect(page.locator('#count')).toHaveText('1 segments');
+ await expect.poll(() => page.evaluate(() => window.eval('cues.length'))).toBe(1);
  expect(posts).toBe(2);
 });
 

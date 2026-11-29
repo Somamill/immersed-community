@@ -384,13 +384,11 @@ function stopMedia() {
   $("chapters").hidden = true;
 
   coverageTokens = [];
-  $("coverage").textContent = "";
   $("understanding").hidden = true;
   $("download").hidden = true;
   restoreFullscreenStudy();
   if (document.fullscreenElement) void document.exitFullscreen();
   $("video").replaceChildren();
-  $("count").textContent = "Japanese subtitles";
   $("subtitles").textContent = "Preparing subtitles…";
 }
 function idFrom(input) {
@@ -427,7 +425,7 @@ function openNetflix(url = null, startAt = null) {
   $("netflixOriginal").checked = extras.netflixOriginal !== false;
 
   $("netflixStatus").textContent = "Sign in and choose a title. Select subtitles in Netflix’s Audio & Subtitles menu. Playback depends on Netflix’s embedded-player support.";
-  $("count").textContent = "Original subtitles"; $("subtitles").textContent = "Choose subtitles in Netflix to begin.";
+  $("subtitles").textContent = "Choose subtitles in Netflix to begin.";
   window.webkit.messageHandlers.immersed.postMessage({ action: "openNetflix", url: targetURL });
 }
 window.openNetflix = openNetflix;
@@ -439,7 +437,6 @@ window.immersedNetflixEvent = data => {
     netflix.id = String(data.id || ""); netflix.fullTrack = false; netflix.liveCue = null; netflix.originalSent = false;
     netflix.visibleObserved = false; netflix.visibleCue = null; netflix.visibleIndex = -1; netflix.navigationCue = null;
     source = null; $("subtitles").textContent = "Choose subtitles in Netflix to begin.";
-    $("count").textContent = "Original subtitles"; $("coverage").textContent = "";
   } else if (data.event === "state" && Number.isFinite(data.time)) {
     if (data.duration > 0 && !data.paused) { $("netflixRecovery").hidden = true; document.body.classList.remove("netflixError"); }
     if (!data.paused) netflix.navigationCue = null;
@@ -465,7 +462,6 @@ window.immersedNetflixEvent = data => {
       .map(c => ({ start: c.start, end: c.end, text: c.text })).sort((a,b) => a.start-b.start || a.end-b.end);
     netflix.fullTrack = cues.length > 0; netflix.liveCue = null; netflix.language = String(data.language || "");
     transcriptKind = "netflix-original"; cueIndex = -1; renderGeneration++;
-    $("count").textContent = "Original subtitles · " + cues.length + " segments";
     $("netflixStatus").textContent = data.label || (netflix.language ? "Original subtitles · " + netflix.language : "Original Netflix subtitles");
     if (netflix.visibleObserved) window.immersedNetflixEvent({ event: "line", text: netflix.visibleCue?.text || "", time: netflix.time });
     void renderCue(); void sampleCoverage();
@@ -907,14 +903,6 @@ async function pollTranscript(watch) {
       if (!cues.length) $("subtitles").textContent = "";
 
       void renderCue();
-      $("count").textContent =
-        (data.windowed
-          ? "Current section · "
-          : data.status === "ready"
-            ? ""
-            : "Preparing · ") +
-        cues.length +
-        " segments";
     }
     speechProgress(data);
     if (data.status === "ready") {
@@ -2402,13 +2390,6 @@ function updateCoverage() {
     prefs.level,
     prefs.knowledge,
   );
-  $("coverage").textContent = coverage
-    ? "Sampled vocabulary: " +
-      coverage.lower +
-      "% known · " +
-      coverage.unrated +
-      " unlisted"
-    : "";
   $("understanding").hidden = !coverage;
   if (coverage) {
     $("understanding").textContent = coverage.lower + "%";
