@@ -191,3 +191,13 @@ The screenshot's lower-resolution frames produced 国成 at confidence 0.5. HD f
 See [development checks](../AGENTS.md) for the Mac-only test commands.
 
 If you previously used the old checkout, remove the old tap with `brew untap Somamill/immersed`, then add the tap above. Your local library stays in the existing application data directory.
+
+### YouTube discovery and subscriptions
+
+Discover combines several Japanese searches per category, then spreads the first results across channels. Use Explore for topics and length filters. Use the search field for a creator’s name or a specific video.
+
+**Discover → Subscriptions** can display your subscribed channels after Google consent in the system browser. Immersed uses the read-only YouTube scope and keeps the session in memory until you disconnect, quit, or the token expires.
+
+For a developer or self-hosted Mac build, enable the YouTube Data API v3 in a Google Cloud project and create an OAuth client of type **Desktop app**. Configure the OAuth consent screen, including the Google account as a test user if the project is in Testing. Save the downloaded client JSON as `~/Library/Application Support/Immersed Mac/.data/youtube-oauth.json` with permissions restricted to your user. Then choose **Sign in with Google** under Discover → Subscriptions. Return to Immersed after Google confirms the connection. The OAuth client file stays local. **Open my YouTube subscriptions** opens the feed in your browser when the app has no OAuth client configured.
+
+See [Google’s desktop OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app) and [the YouTube subscriptions API](https://developers.google.com/youtube/v3/docs/subscriptions/list).

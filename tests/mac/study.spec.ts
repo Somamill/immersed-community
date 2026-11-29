@@ -105,7 +105,7 @@ test("MP4/M4B-style local media flows work while all remote requests are blocked
     await page.goto("/");
     await page.locator("#fileInput").setInputFiles(audio);
     await expect(page.locator(".audioBook h2")).toHaveText("日本語.m4b");
-    await expect(page.locator("#count")).toHaveText("1 segments");
+    await expect.poll(() => page.evaluate(() => window.eval("cues.length"))).toBe(1);
     await page.locator("#play").click();
     await expect
       .poll(() =>
@@ -542,7 +542,7 @@ test("search presents confirmed results progressively and honors the Settings la
       exact: true,
     }),
   ).toHaveCount(0);
-  await expect(page.locator(".searchSummary")).toContainText("1/2");
+  await expect(page.locator(".searchSummary")).toContainText("Checking original audio");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Original Japanese only", { exact: true }).uncheck();
   await expect(
@@ -696,7 +696,8 @@ test("opening a video clears its URL and saving offline keeps playback in place"
   await page.getByRole("textbox",{name:"Search YouTube or paste a video link"}).fill("https://www.youtube.com/watch?v=5C3hh2fO4mE&t=6m4s");
   await page.locator("#search").getByRole("button").click();
   await expect(page.locator("#query")).toHaveValue("");
-  await expect(page.locator("#count")).toContainText("1 segments");
+  await expect.poll(() => page.evaluate(() => window.eval("cues.length"))).toBe(1);
+  await expect(page.locator(".studyHead")).toHaveText("Watch & read");
   await expect(page.locator("#status")).toBeEmpty();
   await page.getByRole("button",{name:"Save video for offline playback",exact:true}).click();
   await expect(page.locator("#downloadLabel")).toHaveText("Saved offline ✓");
@@ -756,30 +757,29 @@ test("Discover shares length settings, favors conversations, and ignores stale t
   await page.locator("#closePanel").click();
   await page.getByRole("button", { name: "Discover", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
-  await expect(page.locator("#discoveryBody").getByLabel("Minimum video length", { exact: true })).toHaveValue("30");
+  await expect(page.locator("#discoveryLength")).toHaveValue("30");
   await expect(page.locator(".searchVideo")).toHaveCount(1);
   await expect(page.locator(".searchVideo")).toContainText("文化の対談");
   await page.screenshot({ path: "work/discovery-preview.png", fullPage: true });
   expect(requests.at(-1)?.searchParams.get("conversation")).toBe("true");
   expect(requests.at(-1)?.searchParams.get("minimumMinutes")).toBe("30");
-  await page.locator("#discoveryBody").getByLabel("Minimum video length", { exact: true }).selectOption("0");
+  await page.locator("#discoveryLength").selectOption("0");
   await expect(page.locator(".searchVideo")).toHaveCount(2);
-  await page.locator("#discoveryBody").getByLabel("Conversation first", { exact: true }).uncheck();
-  await expect(page.locator(".searchVideo")).toHaveCount(3);
-  await page.getByRole("button", { name: "Podcasts", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Conversation first" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Podcasts & radio", exact: true }).click();
   await expect.poll(() => Boolean(releaseOld)).toBe(true);
-  await page.getByRole("button", { name: "Interviews", exact: true }).click();
-  await expect(page.locator(".searchSummary h2")).toHaveText("Interviews");
+  await page.getByRole("button", { name: "People & interviews", exact: true }).click();
+  await expect(page.locator(".searchSummary h2")).toHaveText("People & interviews");
   releaseOld!();
   await expect(page.locator("#discoveryBody")).not.toContainText("Old podcast");
   await page.getByRole("button", { name: "Watch", exact: true }).click();
   await expect(page.locator("#watchPage")).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator("#panelBody").getByLabel("Minimum video length", { exact: true })).toHaveValue("0");
-  await expect(page.locator("#panelBody").getByLabel("Conversation first", { exact: true })).not.toBeChecked();
+  await expect(page.locator("#panelBody").getByLabel("Conversation first", { exact: true })).toHaveCount(0);
   await page.reload();
   await page.getByRole("button", { name: "Discover", exact: true }).click();
-  await expect(page.locator("#discoveryBody").getByLabel("Conversation first", { exact: true })).not.toBeChecked();
+  await expect(page.locator("#discoveryBody").getByLabel("Conversation first", { exact: true })).toHaveCount(0);
 });
 
 test("more discovery results retain the first page and use the same filters", async ({ page }) => {
@@ -849,17 +849,20 @@ test("fullscreen fades controls while subtitle lookup stays interactive",async({
  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
  await expect(page.locator('.studyCard .controls')).toHaveCSS('opacity','1');
 });
-test('native audience preference is shared by Discover and Settings',async({page})=>{
- await page.route('**/api/desktop/search?**',route=>route.fulfill({json:{status:'ready',items:[
-  {id:'aaaaaaaaaaa',title:'作家の対談',duration:3600,language:'ja'},
-  {id:'bbbbbbbbbbb',title:'Japanese Listening Practice for N3',duration:3600,language:'ja'}
- ]}}));
- await page.goto('/');await page.locator('#discoverButton').click();
- await expect(page.locator('.searchVideo')).toHaveCount(1);
- await page.locator('#discoveryBody').getByLabel('Native audience',{exact:true}).uncheck();
- await expect(page.locator('.searchVideo')).toHaveCount(2);
- await page.locator('#settingsButton').click();
- await expect(page.locator('#panelBody').getByLabel('Native audience',{exact:true})).not.toBeChecked();
+test("Discover automatically shows Japanese matches when YouTube omits audio metadata", async ({ page }) => {
+  await page.route("**/api/desktop/search?**", route => route.fulfill({ json: { status: "ready", items: [
+    { id: "aaaaaaaaaaa", title: "読書についての対談", duration: 3600, language: null },
+    { id: "bbbbbbbbbbb", title: "英語のインタビュー", duration: 3600, language: "en" },
+  ] }}));
+  await page.goto("/");
+  await page.locator("#discoverButton").click();
+  await expect(page.locator(".searchVideo")).toHaveCount(1);
+  await expect(page.locator(".searchVideo")).toContainText("読書についての対談");
+  await expect(page.locator("#discoveryBody")).not.toContainText(/unverified/i);
+  await expect(page.getByRole("checkbox", { name: "Native audience" })).toHaveCount(0);
+  await page.locator("#settingsButton").click();
+  await expect(page.getByRole("checkbox", { name: "Native audience" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Original Japanese only" })).toBeChecked();
 });
 
 test('returning to a paused preparation requires an explicit resume',async({page})=>{
@@ -875,7 +878,7 @@ test('returning to a paused preparation requires an explicit resume',async({page
  await expect(resume).toBeVisible();
  expect(posts).toBe(1);
  await resume.click();
- await expect(page.locator('#count')).toHaveText('1 segments');
+ await expect.poll(() => page.evaluate(() => window.eval('cues.length'))).toBe(1);
  expect(posts).toBe(2);
 });
 
@@ -1016,10 +1019,12 @@ test("Netflix lookup remains inside a short, narrow study viewport", async ({ pa
 });
 
 test("Discovery fills an underfilled viewport and keeps source filters in Settings", async ({ page }) => {
-  const pages: number[] = [];
+  const pages = new Map<number, Set<string>>();
   await page.route("**/api/desktop/search?**", route => {
-    const pageNumber = Number(new URL(route.request().url()).searchParams.get("page"));
-    pages.push(pageNumber);
+    const params = new URL(route.request().url()).searchParams;
+    const pageNumber = Number(params.get("page"));
+    if (!pages.has(pageNumber)) pages.set(pageNumber, new Set());
+    pages.get(pageNumber)!.add(params.get("query")!);
     const items = [{ id: "aaaaaaaaaaa", title: "日本語の対談", duration: 1800, language: "ja" }];
     if (pageNumber === 2) items.push({ ...items[0], id: "bbbbbbbbbbb", title: "読書の会話" });
     return route.fulfill({ json: { status: "ready", items, hasMore: pageNumber === 1 } });
@@ -1027,7 +1032,9 @@ test("Discovery fills an underfilled viewport and keeps source filters in Settin
   await page.goto("/");
   await page.locator("#discoverButton").click();
   await expect(page.locator(".searchVideo")).toHaveCount(2);
-  expect(pages).toEqual([1, 2]);
+  expect([...pages.keys()]).toEqual([1, 2]);
+  expect(pages.get(1)!.size).toBeGreaterThan(1);
+  expect(pages.get(2)).toEqual(pages.get(1));
   await expect(page.locator("#discoveryBody").getByLabel("Hide Shorts")).toHaveCount(0);
   await page.locator("#settingsButton").click();
   await expect(page.getByLabel("Hide Shorts", { exact: true })).toBeVisible();
@@ -1059,4 +1066,53 @@ test("saved words preview an Anki field mapping before sending", async ({ page }
   await expect(page.getByText("Note added to Anki.")).toBeVisible();
   expect(requests.map(item => item.action)).toEqual(["preview", "add"]);
   expect(requests[1].fields).toEqual({ Front: "語", Back: "ご\nword & language\n日本語の語を読む。" });
+});
+
+test("Subscriptions lists the connected channels and loads the next page", async ({ page }) => {
+  await page.route("**/api/desktop/youtube-account?*", route => route.fulfill({ json: { configured: true, connected: true } }));
+  await page.route("**/api/desktop/youtube-subscriptions?*", route => {
+    const next = new URL(route.request().url()).searchParams.has("cursor");
+    return route.fulfill({ json: { items: [{ id: "UC" + (next ? "b" : "a").repeat(22), title: next ? "Second channel" : "First channel" }], cursor: next ? null : "next" } });
+  });
+  await page.route("**/api/desktop/search?*", route => route.fulfill({ json: { items: [], status: "ready", hasMore: false } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Discover", exact: true }).click();
+  await page.getByRole("button", { name: "Subscriptions", exact: true }).click();
+  await expect(page.getByRole("link", { name: "First channel" })).toBeVisible();
+  await page.getByRole("button", { name: "Load more subscriptions" }).click();
+  await expect(page.getByRole("link", { name: "Second channel" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more subscriptions" })).toBeHidden();
+});
+
+test("the Mac sign-in button opens Google in one step", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).accountMessages = [];
+    (window as any).webkit = { messageHandlers: { immersed: { postMessage: (payload: unknown) => (window as any).accountMessages.push(payload) } } };
+  });
+  const url = "https://accounts.google.com/o/oauth2/v2/auth?state=test";
+  await page.route("**/api/desktop/youtube-account?*", route => route.fulfill({
+    json: route.request().method() === "POST" ? { url } : { configured: true, connected: false },
+  }));
+  await page.route("**/api/desktop/search?*", route => route.fulfill({ json: { items: [], status: "ready", hasMore: false } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Discover", exact: true }).click();
+  await page.getByRole("button", { name: "Subscriptions", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).accountMessages.find((m: any) => m.action === "openYouTubeSignIn"))).toEqual({ action: "openYouTubeSignIn", url });
+  await expect(page.getByRole("link", { name: "Continue in browser" })).toHaveCount(0);
+});
+
+test("Subscriptions offers one browser action when no client is configured", async ({ page }) => {
+  await page.route("**/api/desktop/youtube-account?*", route => route.fulfill({
+    json: { configured: false, connected: false },
+  }));
+  await page.route("**/api/desktop/search?*", route => route.fulfill({ json: { items: [], status: "ready", hasMore: false } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Discover", exact: true }).click();
+  await page.getByRole("button", { name: "Subscriptions", exact: true }).click();
+  const panel = page.locator("#discoveryBody");
+  await expect(panel.getByRole("link", { name: "Open my YouTube subscriptions" }))
+    .toHaveAttribute("href", "https://www.youtube.com/feed/subscriptions");
+  await expect(panel.getByRole("button")).toHaveCount(0);
+  await expect(panel.locator("input")).toHaveCount(0);
 });

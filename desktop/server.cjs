@@ -26,6 +26,10 @@ const appUpdates = require("./app-updates.cjs").createAppUpdates({
   home: process.env.IMMERSED_DATA_ROOT || root, version: require("../package.json").version,
   channel: process.env.IMMERSED_INSTALL_CHANNEL || "development", signal: processAbort.signal,
 });
+const { createYouTubeAccount, CALLBACK } = require("./youtube-account.cjs");
+const youtubeAccount = createYouTubeAccount({
+  configFile: path.join(process.env.IMMERSED_DATA_ROOT || root, ".data/youtube-oauth.json"),
+});
 const atlasUpdates = require('./atlas-updates.cjs').createAtlasUpdater({root,run});
 const captionFrames = createCaptionFrames({ run, root: path.join(process.env.IMMERSED_DATA_ROOT || root, ".data/caption-frames") });
 let foregroundSpeech = null;
@@ -609,6 +613,7 @@ async function fallback(req, res) {
       return json(res, 400, { error: "Enter up to 120 characters" });
     return json(res, 200, await searches.search(query, {
       nativeAudience: url.searchParams.get("nativeAudience") === "true",
+      exact: url.searchParams.get("exact") === "true",
       page: Number(url.searchParams.get("page")),
       conversation: url.searchParams.get("conversation") === "true",
       minimumMinutes: Number(url.searchParams.get("minimumMinutes")),
@@ -722,6 +727,38 @@ const server = http.createServer(async (req, res) => {
     return json(res, 403, { error: "Local origin required" });
   try {
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname === CALLBACK && req.method === "GET") {
+      const success = await youtubeAccount.complete(url.searchParams);
+      res.writeHead(success ? 200 : 400, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      });
+      return res.end(success ? "YouTube connected. Return to Immersed to view subscriptions."
+        : "YouTube sign-in was not completed. Return to Immersed to try again.");
+    }
+    if (url.pathname === "/api/desktop/youtube-account") {
+      if (req.method === "GET") return json(res, 200, youtubeAccount.status());
+      if (req.method === "POST" && url.searchParams.get("action") === "configure") {
+        const chunks = [];
+        let length = 0;
+        for await (const chunk of req) {
+          length += chunk.length;
+          if (length > 8192) return json(res, 413, { error: "The OAuth client file is too large." });
+          chunks.push(chunk);
+        }
+        return json(res, 200, youtubeAccount.configure(Buffer.concat(chunks).toString("utf8")));
+      }
+      if (req.method === "POST" && url.searchParams.get("action") === "connect")
+        return json(res, 200, { url: youtubeAccount.connect(req.socket.localPort) });
+      if (req.method === "POST" && url.searchParams.get("action") === "disconnect") {
+        youtubeAccount.disconnect();
+        return json(res, 200, youtubeAccount.status());
+      }
+      return json(res, 405, { error: "Unsupported account action." });
+    }
+    if (url.pathname === "/api/desktop/youtube-subscriptions" && req.method === "GET")
+      return json(res, 200, await youtubeAccount.list(url.searchParams.get("cursor")));
     if (url.pathname === "/api/desktop/health" && req.method === "GET")
       return json(res, 200, { app: "immersed-community", version: appUpdates.info().version });
     if (url.pathname === "/api/desktop/app-update" && ["GET", "POST"].includes(req.method)) {

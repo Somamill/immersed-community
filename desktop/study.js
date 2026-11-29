@@ -66,8 +66,6 @@ if (!localStorage.getItem("immersed.preferences")) {
 let extras = {
     blockAds: true,
     originalOnly: true,
-    conversationFirst: true,
-    nativeAudience: true,
     hoverLookup: true,
     screenCaptionCheck: true,
     pauseOnHover: true,
@@ -384,13 +382,11 @@ function stopMedia() {
   $("chapters").hidden = true;
 
   coverageTokens = [];
-  $("coverage").textContent = "";
   $("understanding").hidden = true;
   $("download").hidden = true;
   restoreFullscreenStudy();
   if (document.fullscreenElement) void document.exitFullscreen();
   $("video").replaceChildren();
-  $("count").textContent = "Japanese subtitles";
   $("subtitles").textContent = "Preparing subtitles…";
 }
 function idFrom(input) {
@@ -427,7 +423,7 @@ function openNetflix(url = null, startAt = null) {
   $("netflixOriginal").checked = extras.netflixOriginal !== false;
 
   $("netflixStatus").textContent = "Sign in and choose a title. Select subtitles in Netflix’s Audio & Subtitles menu. Playback depends on Netflix’s embedded-player support.";
-  $("count").textContent = "Original subtitles"; $("subtitles").textContent = "Choose subtitles in Netflix to begin.";
+  $("subtitles").textContent = "Choose subtitles in Netflix to begin.";
   window.webkit.messageHandlers.immersed.postMessage({ action: "openNetflix", url: targetURL });
 }
 window.openNetflix = openNetflix;
@@ -439,7 +435,6 @@ window.immersedNetflixEvent = data => {
     netflix.id = String(data.id || ""); netflix.fullTrack = false; netflix.liveCue = null; netflix.originalSent = false;
     netflix.visibleObserved = false; netflix.visibleCue = null; netflix.visibleIndex = -1; netflix.navigationCue = null;
     source = null; $("subtitles").textContent = "Choose subtitles in Netflix to begin.";
-    $("count").textContent = "Original subtitles"; $("coverage").textContent = "";
   } else if (data.event === "state" && Number.isFinite(data.time)) {
     if (data.duration > 0 && !data.paused) { $("netflixRecovery").hidden = true; document.body.classList.remove("netflixError"); }
     if (!data.paused) netflix.navigationCue = null;
@@ -465,7 +460,6 @@ window.immersedNetflixEvent = data => {
       .map(c => ({ start: c.start, end: c.end, text: c.text })).sort((a,b) => a.start-b.start || a.end-b.end);
     netflix.fullTrack = cues.length > 0; netflix.liveCue = null; netflix.language = String(data.language || "");
     transcriptKind = "netflix-original"; cueIndex = -1; renderGeneration++;
-    $("count").textContent = "Original subtitles · " + cues.length + " segments";
     $("netflixStatus").textContent = data.label || (netflix.language ? "Original subtitles · " + netflix.language : "Original Netflix subtitles");
     if (netflix.visibleObserved) window.immersedNetflixEvent({ event: "line", text: netflix.visibleCue?.text || "", time: netflix.time });
     void renderCue(); void sampleCoverage();
@@ -543,7 +537,7 @@ function loadYouTubeAPI() {
   });
   return youtubeReady;
 }
-async function loadVideo(id, title, startAt = null) {
+async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = false) {
   showWatch();
   stopMedia();
   source = { type: "youtube", id, title: title || id };
@@ -552,7 +546,7 @@ async function loadVideo(id, title, startAt = null) {
   try {
     const info = await api("desktop/video-info", { videoId: id });
     if (generation !== requestGeneration) return;
-    if (extras.originalOnly && info.language !== "ja") {
+    if ((extras.originalOnly || fromJapaneseDiscovery) && info.language !== "ja" && (!fromJapaneseDiscovery || info.language)) {
       status(
         "This video’s original language is not confirmed as Japanese. Change “Original Japanese only” in Settings to open it.",
         true,
@@ -570,7 +564,7 @@ async function loadVideo(id, title, startAt = null) {
     source.title = info.title || source.title;
   } catch (error) {
     if (generation !== requestGeneration) return;
-    if (extras.originalOnly) {
+    if (extras.originalOnly && !fromJapaneseDiscovery) {
       status(
         "Original language could not be checked. Try again, or turn off “Original Japanese only” in Settings.",
         true,
@@ -907,14 +901,6 @@ async function pollTranscript(watch) {
       if (!cues.length) $("subtitles").textContent = "";
 
       void renderCue();
-      $("count").textContent =
-        (data.windowed
-          ? "Current section · "
-          : data.status === "ready"
-            ? ""
-            : "Preparing · ") +
-        cues.length +
-        " segments";
     }
     speechProgress(data);
     if (data.status === "ready") {
@@ -1819,7 +1805,7 @@ function setting(body, label, description, key, options, isExtra = false) {
         typeof object[key] === "number" ? Number(control.value) : control.value;
       persist();
       applyPreferences();
-      if (!$("discovery").hidden && key === "minimumMinutes") void searchYouTube(discoveryQuery);
+      if (!$("discovery").hidden && !$("discoveryTopics").hidden && key === "minimumMinutes") void searchYouTube(discoveryQuery);
       if (key === "speechQuality" && source && source.type !== "netflix") {
         requestGeneration++;
         clearTimeout(pollTimer);
@@ -1835,7 +1821,7 @@ function setting(body, label, description, key, options, isExtra = false) {
       object[key] = control.checked;
       persist();
       applyPreferences();
-      if (!$("discovery").hidden && ["hideShorts", "originalOnly", "conversationFirst", "nativeAudience"].includes(key)) void searchYouTube(discoveryQuery);
+      if (!$("discovery").hidden && !$("discoveryTopics").hidden && ["hideShorts", "originalOnly"].includes(key)) void searchYouTube(discoveryQuery);
       if (["pitchAccent","dictionaryDetails"].includes(key)) { renderDefinitions(); $("grammar").hidden = !extras.dictionaryDetails; }
     };
   }
@@ -2045,13 +2031,11 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
   setting(
     body,
     "Original Japanese only",
-    "Only show search results whose original language is reported as Japanese. Results with unknown language are excluded.",
+    "Keep Japanese originals in search. Discover uses Japanese titles when YouTube omits the audio language.",
     "originalOnly",
     null,
     true,
   );
-  setting(body, "Native audience", "Favor Japanese domestic discussions and filter recognizable learner content in Discover.", "nativeAudience", null, true);
-  setting(body, "Conversation first", "Prioritize podcasts, interviews and discussion in Discover. Hide obvious music and gameplay results.", "conversationFirst", null, true);
   setting(
     body,
     "Block ad requests",
@@ -2188,12 +2172,10 @@ function exportBackup() {
 }
 let searchGeneration = 0;
 let discoveryQuery = "社会 対談", discoveryTopic = "Conversations", discoveryPaint = null;
-const discoveryTopics = [
-  ["Conversations", "社会 対談"], ["Podcasts", "ポッドキャスト 雑談"],
-  ["Interviews", "作家 インタビュー"], ["Books & culture", "読書 文学 文化"],
-  ["Everyday life", "暮らし 日常 会話"], ["Ideas", "社会 哲学 対話"],
-];
+const discoveryTopics = ImmersedDiscovery.topics;
+let discoveryRequest;
 function showWatch() {
+  discoveryRequest?.abort();
   $("discovery").hidden = true;
   $("watchPage").hidden = false;
   $("discoverButton").setAttribute("aria-pressed", "false");
@@ -2212,63 +2194,184 @@ function showDiscovery(query = discoveryQuery) {
   $("discoverButton").setAttribute("aria-pressed", "true");
   $("watchButton").setAttribute("aria-pressed", "false");
   $("fullscreen").disabled = true;
+  $("discoveryTopics").hidden = false;
+  selectDiscoverySection(false);
   for (const topic of $("discoveryTopics").children)
     topic.setAttribute("aria-pressed", String(topic.textContent === discoveryTopic));
   void searchYouTube(query);
 }
-for (const [name, query] of discoveryTopics) {
+for (const [name, [query]] of discoveryTopics) {
   const topic = button(name, () => { discoveryTopic = name; showDiscovery(query); });
   topic.setAttribute("aria-pressed", "false");
   $("discoveryTopics").append(topic);
 }
+function selectDiscoverySection(subscriptions) {
+  $("discoverTopicsButton").setAttribute("aria-pressed", String(!subscriptions));
+  $("discoverSubscriptionsButton").setAttribute("aria-pressed", String(subscriptions));
+  $("refreshDiscovery").hidden = subscriptions;
+  $("discoveryBrowseControls").hidden = subscriptions;
+}
+$("discoverTopicsButton").onclick = () => showDiscovery();
+$("discoveryLength").onchange = event => {
+  prefs.minimumMinutes = Number(event.target.value);
+  persist();
+  void searchYouTube(discoveryQuery);
+};
+$("discoverSubscriptionsButton").onclick = () => void showSubscriptions();
+
+async function showSubscriptions() {
+  discoveryRequest?.abort();
+  const controller = new AbortController();
+  discoveryRequest = controller;
+  const { signal } = controller;
+  searchGeneration++;
+  discoveryPaint = null;
+  selectDiscoverySection(true);
+  $("discoveryTopics").hidden = true;
+  const body = $("discoveryBody"), heading = el("h2", "Subscriptions");
+  const status = el("p", "Loading subscriptions…", "hint");
+  status.setAttribute("role", "status");
+  body.replaceChildren(heading, status);
+  const official = el("a", "Open my YouTube subscriptions", "creditLink");
+  official.href = "https://www.youtube.com/feed/subscriptions";
+  function accountError(error) {
+    if (!signal.aborted) {
+      status.textContent = error.message;
+      if (!official.isConnected) body.append(official);
+    }
+  }
+  try {
+    const account = await api("desktop/youtube-account", {}, "GET", undefined, signal);
+    if (signal.aborted) return;
+    if (!account.connected) {
+      if (!account.configured) {
+        status.textContent = "Open your subscriptions in your browser. YouTube will ask you to sign in if needed.";
+        body.append(official);
+        return;
+      }
+      status.textContent = account.waiting ? "Finish signing in in your browser, then return here."
+        : account.failed ? "YouTube sign-in wasn’t completed. Try again."
+          : "Sign in with Google to see the channels you subscribe to.";
+      const connect = button("Sign in with Google", async () => {
+        connect.disabled = true;
+        try {
+          const { url } = await api("desktop/youtube-account", { action: "connect" }, "POST", undefined, signal);
+          if (signal.aborted) return;
+          const google = new URL(url);
+          if (google.origin !== "https://accounts.google.com" || google.pathname !== "/o/oauth2/v2/auth")
+            throw Error("The sign-in link is invalid.");
+          status.textContent = "Finish signing in in your browser, then return here.";
+          const native = window.webkit?.messageHandlers?.immersed;
+          if (native) {
+            native.postMessage({ action: "openYouTubeSignIn", url: google.href });
+            connect.disabled = false;
+          } else {
+            const link = el("a", "Continue in browser", "creditLink");
+            link.href = google.href;
+            connect.replaceWith(link);
+            link.focus();
+          }
+        } catch (error) { accountError(error); connect.disabled = false; }
+      });
+      body.append(connect);
+      window.addEventListener("focus", async () => {
+        try {
+          const updated = await api("desktop/youtube-account", {}, "GET", undefined, signal);
+          if (!signal.aborted && (updated.connected || updated.failed)) void showSubscriptions();
+        } catch {}
+      }, { signal });
+      return;
+    }
+    const list = el("ul", null, "subscriptionList");
+    const shown = new Set();
+    let cursor = null;
+    const more = button("Load more subscriptions", () => void load());
+    more.hidden = true;
+    const disconnect = button("Disconnect YouTube", async () => {
+      disconnect.disabled = true;
+      try {
+        await api("desktop/youtube-account", { action: "disconnect" }, "POST", undefined, signal);
+        if (!signal.aborted) void showSubscriptions();
+      } catch (error) { accountError(error); disconnect.disabled = false; }
+    });
+    body.append(disconnect, list, more);
+    async function load() {
+      more.disabled = true;
+      try {
+        const page = await api("desktop/youtube-subscriptions", cursor ? { cursor } : {}, "GET", undefined, signal);
+        if (signal.aborted) return;
+        for (const channel of page.items) {
+          if (shown.has(channel.id)) continue;
+          shown.add(channel.id);
+          const row = el("li"), link = el("a", channel.title, "creditLink");
+          link.href = "https://www.youtube.com/channel/" + channel.id;
+          row.append(link);
+          list.append(row);
+        }
+        cursor = page.cursor;
+        status.textContent = shown.size ? "" : "No subscriptions found for this YouTube account.";
+        more.hidden = !cursor;
+      } catch (error) { accountError(error); }
+      finally { more.disabled = false; }
+    }
+    await load();
+  } catch (error) { accountError(error); }
+}
+
 async function searchYouTube(query) {
   if ($("discovery").hidden) { showDiscovery(query); return; }
+  discoveryRequest?.abort();
+  const controller = new AbortController();
+  discoveryRequest = controller;
+  const topicQueries = discoveryTopics.find(([name]) => name === discoveryTopic)?.[1];
   discoveryQuery = query;
   const generation = ++searchGeneration, body = $("discoveryBody");
   body.replaceChildren();
   const heading = el("div", null, "searchSummary"),
     title = el("h2", discoveryTopic || query),
-    progress = el("span", "Finding conversations…", "hint");
+    progress = el("span", "Finding videos…", "hint");
   heading.append(title, progress);
-  const controls = el("div", null, "searchFilters");
-  function check(label, checked) {
-    const row = el("label", null, "searchToggle"), input = el("input");
-    input.type = "checkbox"; input.checked = checked;
-    input.setAttribute("aria-label", label);
-    row.append(input, document.createTextNode(label)); controls.append(row);
-    return input;
-  }
-  const nativeAudience = check("Native audience", extras.nativeAudience),
-    conversation = check("Conversation first", extras.conversationFirst);
-  const lengthLabel = el("label", null, "discoveryLength"), length = el("select");
-  length.setAttribute("aria-label", "Minimum video length");
-  for (const minutes of [0, 15, 30, 60]) {
-    const option = el("option", minutes ? minutes + "+ minutes" : "Any length");
-    option.value = String(minutes); length.append(option);
-  }
-  length.value = String(prefs.minimumMinutes);
-  lengthLabel.append(el("span", "Length"), length); controls.append(lengthLabel);
+  $("discoveryLength").value = String(prefs.minimumMinutes);
+  const filters = { ...prefs, conversation: !!topicQueries };
   const cards = el("div", null, "searchResults"), message = el("p", "", "hint");
   const retry = button("Try again", () => void searchYouTube(query)); retry.hidden = true;
   const more = button("Find more videos", () => { page++; void fetchResults(); });
   more.className = "discoveryMore"; more.hidden = true;
-  body.append(controls, heading, cards, message, retry, more);
+  body.append(heading, message, cards, retry, more);
   const rendered = new Map();
   let latest = { items: [], status: "loading" }, page = 1;
+  const maxPage = 4;
   const collected = new Map();
+  const available = new Set(topicQueries ?? [query]);
   let prefetched;
-  const searchPage = page => api("desktop/search", {
-    query, page, nativeAudience: extras.nativeAudience, conversation: extras.conversationFirst,
-    minimumMinutes: prefs.minimumMinutes, hideShorts: prefs.hideShorts,
-  });
+  async function searchPage(page) {
+    const queries = [...available];
+    const results = await Promise.allSettled(queries.map(query => api("desktop/search", {
+      query, page, exact: true, conversation: filters.conversation,
+      minimumMinutes: prefs.minimumMinutes, hideShorts: prefs.hideShorts,
+    }, "GET", undefined, controller.signal)));
+    const successful = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+    if (!successful.length) throw (results[0]?.reason ?? Error("No more videos are available."));
+    const checking = successful.some(result => result.status === "checking");
+    if (!checking && !controller.signal.aborted)
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled" && result.value.hasMore !== true) available.delete(queries[index]);
+      });
+    return {
+      items: successful.flatMap(result => result.items),
+      status: checking ? "checking" : "ready",
+      hasMore: available.size > 0,
+    };
+  }
   function paint() {
-    conversation.checked = extras.conversationFirst;
-    nativeAudience.checked = extras.nativeAudience;
-    length.value = String(prefs.minimumMinutes);
-    const data = latest, filters = { ...prefs, conversation: extras.conversationFirst, nativeAudience: extras.nativeAudience },
-      filtered = data.items.filter(x => (!extras.originalOnly || x.language === "ja") && ImmersedDiscovery.eligible(x, filters))
-        .sort((a, b) => extras.conversationFirst ? ImmersedDiscovery.score(b) - ImmersedDiscovery.score(a) : 0),
-      ids = new Set(filtered.map(x => x.id));
+    const data = latest;
+    const candidates = data.items.filter(x => ImmersedDiscovery.eligible(x, filters));
+    const japaneseTitleMatch = item => !!topicQueries && !item.language &&
+      /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(item.title || "");
+    const eligible = candidates.filter(item => item.language === "ja" || japaneseTitleMatch(item) ||
+      (!topicQueries && !extras.originalOnly));
+    const filtered = topicQueries ? ImmersedDiscovery.balanceChannels(eligible) : eligible;
+    const ids = new Set(filtered.map(x => x.id));
     for (const [id, node] of rendered) if (!ids.has(id)) { node.remove(); rendered.delete(id); }
     for (const [index, item] of filtered.entries()) {
       let card = rendered.get(item.id);
@@ -2278,29 +2381,25 @@ async function searchYouTube(query) {
         image.alt = ""; image.loading = "lazy"; image.decoding = "async";
         if (/^https:\/\/i\.ytimg\.com\//.test(item.thumbnail || "")) image.src = item.thumbnail;
         art.append(image, el("span", "", "searchDuration"));
-        card.append(art, el("h3"), el("p", "", "hint"), el("small", "", "searchLanguage"));
-        card.onclick = () => { showWatch(); void loadVideo(item.id, item.title); };
+        card.append(art, el("h3"), el("p", "", "hint"));
         cards.append(card); rendered.set(item.id, card);
       }
+      card.onclick = () => { void loadVideo(item.id, item.title, null, !!topicQueries); };
       card.style.order = String(index); card.setAttribute("aria-label", "Watch " + item.title);
       card.querySelector("h3").textContent = item.title;
       card.querySelector("p").textContent = item.channel || "";
       card.querySelector(".searchDuration").textContent = formatDuration(item.duration);
-      card.querySelector(".searchLanguage").textContent = item.language === "ja" ? "Japanese original" : item.language || "Language unverified";
     }
-    progress.textContent = data.status === "loading" ? "Finding conversations…" : data.status === "checking"
-      ? "Checking originals · " + (data.checked || 0) + "/" + (data.total || data.items.length)
+    progress.textContent = data.status === "loading" ? "Finding videos…" : data.status === "checking"
+      ? "Checking original audio…"
       : filtered.length + (filtered.length === 1 ? " video" : " videos");
     message.textContent = !filtered.length
       ? data.status === "checking" ? "Checking the language of these videos…"
-        : data.status === "loading" ? "" : "No matching videos. Try another topic, a shorter minimum length, or change the filters."
+        : data.status === "loading" ? "" : "No matching videos. Try another topic or a shorter minimum length."
       : "";
     cards.classList.toggle("loading", !filtered.length && data.status !== "ready");
   }
   discoveryPaint = paint;
-  nativeAudience.onchange = () => { extras.nativeAudience = nativeAudience.checked; persist(); void searchYouTube(query); };
-  conversation.onchange = () => { extras.conversationFirst = conversation.checked; persist(); void searchYouTube(query); };
-  length.onchange = () => { prefs.minimumMinutes = Number(length.value); persist(); void searchYouTube(query); };
   paint();
   async function fetchResults() {
     more.disabled = true; more.textContent = "Finding more…";
@@ -2310,15 +2409,18 @@ async function searchYouTube(query) {
         prefetched = null;
         const data = (pending && await pending) || await searchPage(page);
         if (generation !== searchGeneration || $("discovery").hidden) return;
-        for (const item of data.items) collected.set(item.id, item);
+        for (const item of data.items) {
+          const previous = collected.get(item.id);
+          collected.set(item.id, previous?.language && !item.language ? previous : item);
+        }
         latest = { ...data, items: [...collected.values()] };
         paint();
-        more.hidden = data.hasMore !== true;
+        more.hidden = data.hasMore !== true || page >= maxPage;
         if (data.status === "checking") {
           await new Promise(resolve => setTimeout(resolve, 650));
           continue;
         }
-        if (data.hasMore !== true || page >= 4) break;
+        if (data.hasMore !== true || page >= maxPage) break;
         if (cards.getBoundingClientRect().bottom >= innerHeight && rendered.size) {
           prefetched = searchPage(page + 1).catch(() => null);
           break;
@@ -2402,13 +2504,6 @@ function updateCoverage() {
     prefs.level,
     prefs.knowledge,
   );
-  $("coverage").textContent = coverage
-    ? "Sampled vocabulary: " +
-      coverage.lower +
-      "% known · " +
-      coverage.unrated +
-      " unlisted"
-    : "";
   $("understanding").hidden = !coverage;
   if (coverage) {
     $("understanding").textContent = coverage.lower + "%";

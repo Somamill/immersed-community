@@ -948,8 +948,21 @@ header nav button[aria-pressed="true"] { background: #b6e3c4; color: #11281b; bo
 .discoveryTopics button { border: 1px solid #304737; background: #122019; color: #c9dacf; border-radius: 24px; padding: 10px 17px; }
 .discoveryTopics button[aria-pressed="true"] { background: #b6e3c4; color: #10261a; border-color: #b6e3c4; }
 .discoveryPage .searchFilters { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 22px; padding-bottom: 22px; border-bottom: 1px solid #26382d; }
-.discoveryLength { display: flex; align-items: center; gap: 10px; color: #b1c4b7; font-size: 14px; }
-.discoveryLength select { border: 1px solid #3b5343; border-radius: 10px; background: #15251b; color: #e0eee5; padding: 8px 12px; }
+.discoveryBrowseControls { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.discoveryBrowseControls .discoveryTopics { margin: 18px 0; }
+.discoveryLength { position: relative; margin-inline-start: auto; }
+html[data-dot-theme] body .discoveryLength select {
+  appearance: none; min-height: 44px; padding: 8px 38px 8px 14px;
+  background: var(--dot-surface); color: var(--dot-text);
+  border: 1px solid var(--dot-border); border-radius: var(--dot-radius-control);
+}
+.discoveryLength::after {
+  content: ""; position: absolute; inset-inline-end: 15px; top: calc(50% - 5px);
+  width: 7px; height: 7px; transform: rotate(45deg);
+  border-inline-end: 2px solid var(--dot-secondaryText); border-bottom: 2px solid var(--dot-secondaryText);
+  pointer-events: none;
+}
+
 .discoveryPage .searchSummary { margin: 22px 0; }
 .discoveryPage .searchSummary h2 { margin: 0; font-size: 22px; }
 .discoveryPage .searchResults { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 20px; }
@@ -957,8 +970,7 @@ header nav button[aria-pressed="true"] { background: #b6e3c4; color: #11281b; bo
 .discoveryPage .searchVideo:hover { transform: translateY(-2px); background: transparent; }
 .discoveryPage .searchArtwork { border-radius: 14px; }
 .discoveryPage .searchVideo h3 { margin: 12px 0 6px; font-size: 16px; line-height: 1.45; }
-.discoveryPage .searchVideo p, .discoveryPage .searchLanguage { margin-left: 0; }
-.discoveryPage .searchLanguage { display: block; margin-top: 6px; }
+.discoveryPage .searchVideo p { margin-left: 0; }
 body.light .discoveryIntro p, body.light .discoveryLength { color: #455c4c; }
 body.light .discoveryTopics button, body.light .discoveryLength select { background: #e6eee8; color: #1b3925; }
 body.light .discoveryTopics button[aria-pressed="true"] { background: #b6e3c4; }
@@ -1242,3 +1254,8 @@ html[data-dot-theme] body button.understanding { background: transparent; border
 
 .atlasHeading { display: flex; align-items: center; gap: 8px; }
 .atlasHeading img { flex: 0 0 auto; }
+
+#discoverySections { margin: 14px 0 0; }
+.subscriptionList { list-style: none; padding: 0; margin: 16px 0; }
+.subscriptionList > li { border-bottom: 1px solid var(--dot-border); }
+.subscriptionList .creditLink { width: 100%; overflow-wrap: anywhere; }

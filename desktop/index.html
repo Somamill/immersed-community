@@ -36,8 +36,22 @@
       </nav>
     </header>
     <section id="discovery" class="discoveryPage" aria-label="Discover videos" hidden>
-      <div class="discoveryIntro"><div><span class="discoveryEyebrow">JAPANESE · WATCH &amp; LISTEN</span><h1>Discover</h1><p>Good conversations. More time in Japanese.</p></div><button id="refreshDiscovery" class="muted">Refresh</button></div>
-      <div id="discoveryTopics" class="discoveryTopics" role="group" aria-label="Video topics"></div>
+      <div class="discoveryIntro"><h1>Discover</h1><button id="refreshDiscovery" class="muted">Refresh</button></div>
+      <nav id="discoverySections" class="discoveryTopics" aria-label="Browse YouTube">
+        <button id="discoverTopicsButton" aria-pressed="true">Explore</button>
+        <button id="discoverSubscriptionsButton" aria-pressed="false">Subscriptions</button>
+      </nav>
+      <div id="discoveryBrowseControls" class="discoveryBrowseControls">
+        <div id="discoveryTopics" class="discoveryTopics" role="group" aria-label="Video topics"></div>
+        <div class="discoveryLength">
+          <select id="discoveryLength" aria-label="Minimum video length">
+            <option value="0">Any length</option>
+            <option value="15">15+ minutes</option>
+            <option value="30">30+ minutes</option>
+            <option value="60">60+ minutes</option>
+          </select>
+        </div>
+      </div>
       <div id="discoveryBody"></div>
     </section>
     <main id="watchPage">
@@ -72,11 +86,6 @@
 </div>
         <div class="studyHead">
           <strong>Watch & read</strong>
-          <div>
-            <small id="count">Japanese subtitles</small><br /><small
-              id="coverage"
-            ></small>
-          </div>
         </div>
         <div class="subtitles" id="subtitles">
           <div class="hint">Choose a video or audiobook to begin.</div>

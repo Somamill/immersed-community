@@ -28,7 +28,29 @@
     return (conversation.test(item.title || "") ? 3 : 0) +
       (conversation.test(item.channel || "") ? 1 : 0);
   }
-  const api = { options, queryFor, eligible, score };
+  const topics = [
+    ["Conversations", ["社会 対談", "ゲスト 雑談 ラジオ", "ロングインタビュー 人生"]],
+    ["Podcasts & radio", ["ポッドキャスト 雑談", "ラジオ ゲスト トーク"]],
+    ["People & interviews", ["作家 インタビュー", "仕事 人生 ロングインタビュー"]],
+    ["Books & culture", ["文学 読書 対談", "映画 美術 文化 トーク"]],
+    ["Life & work", ["暮らし 仕事 対談", "働き方 ゲスト インタビュー"]],
+    ["News & society", ["ニュース 解説 対談", "社会問題 討論 インタビュー"]],
+    ["Science & ideas", ["科学 研究者 対談", "哲学 歴史 講義"]],
+  ];
+  function balanceChannels(items) {
+    const groups = new Map();
+    for (const item of items) {
+      const channel = item.channel?.normalize("NFKC").trim().toLowerCase() || item.id;
+      if (!groups.has(channel)) groups.set(channel, []);
+      groups.get(channel).push(item);
+    }
+    const output = [];
+    for (let index = 0; output.length < items.length; index++)
+      for (const group of groups.values())
+        if (group[index]) output.push(group[index]);
+    return output;
+  }
+  const api = { options, queryFor, eligible, score, topics, balanceChannels };
   if (typeof module === "object") module.exports = api;
   else root.ImmersedDiscovery = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
