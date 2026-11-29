@@ -4,7 +4,7 @@ immersed. is a compiled arm64 AppKit application with an embedded WebKit study i
 
 ## Discover Japanese conversations
 
-Use **Discover** in the Mac toolbar to browse Conversations, Podcasts, Interviews, Books & culture, Everyday life and Ideas. The top search field searches Discover or opens a pasted YouTube link in the embedded player. **Watch** returns to the current player without replacing its media.
+Use **Discover** in the Mac toolbar to browse Conversations, Podcasts & radio, People & interviews, Books & culture, Life & work, News & society, and Science & ideas. The top search field searches Discover or opens a pasted YouTube link in the embedded player. **Watch** returns to the current player without replacing its media.
 
 Use the length dropdown beside the topics to select Any length, 15+, 30+, or 60+ minutes. Topic browsing prioritizes spoken Japanese. When YouTube omits original-audio metadata, topic browsing uses Japanese titles as a fallback. Manual search follows the **Original Japanese only** setting. **Hide Shorts** applies to both.
 
@@ -101,7 +101,7 @@ Search runs inside the app. **Original Japanese only** is enabled by default and
 
 Known advertising domains and ad request paths are blocked by default using compiled WebKit content rules, with a toggle in Settings. This does not guarantee removal of every YouTube ad, particularly advertising delivered with the content stream.
 
-Google blocks account authentication in embedded web views. The app does not spoof a trusted browser or import personal browser cookies. Public YouTube browsing/search/playback work; authenticated account features still need a provider-supported sign-in integration. Google’s policy is documented at https://developers.google.com/identity/protocols/oauth2/policies#use-secure-browsers.
+Public browsing, search and supported playback work without a Google account. The optional Subscriptions view uses consent in the system browser when a Google desktop client is configured. See [YouTube discovery and subscriptions](#youtube-discovery-and-subscriptions).
 
 ## Speech recognition and transcript checks
 
@@ -161,6 +161,12 @@ The Mac study window uses a transparent title area and a floating glass toolbar.
 
 History is local to this Mac and included in exported settings backups. Context is retained when reopening a word without a new video sentence. Automatic iCloud sync still requires signing configuration.
 
+## Save words and send them to Anki
+
+Open **Words** to revisit saved words or recent lookups. Save a word from its popup to keep the reading, definition and source subtitle. Use the word status controls or the 1–4 shortcuts during lookup.
+
+With Anki Desktop running and [AnkiConnect](https://ankiweb.net/shared/info/2055492159) installed, choose **Send to Anki** on a saved word. Pick a deck and note type, review the mapped fields and optional attachment, then confirm in Immersed. The preview flags an existing note and asks before applying an update.
+
 ## Focus-first video preparation and quiet fullscreen
 
 YouTube preparation now gives the selected video's speech tasks priority over queued background work. Unfinished downloads for a video you leave are cancelled, while recognized sections are checkpointed on disk. Opening more videos no longer returns the old three-video rejection. At most two older recognition jobs continue behind the current one; older queued jobs pause and can resume from their checkpoints when selected again.
@@ -168,8 +174,6 @@ YouTube preparation now gives the selected video's speech tasks priority over qu
 For generated YouTube transcripts, the first section surrounds the current playhead (up to 12 seconds); remaining work is processed in bounded sections of up to 26 seconds, choosing gaps nearest the latest playhead. Partial cues are sorted by video time, and preparation percentage measures completed audio rather than assuming that a seeked-to position means earlier audio was processed. Each completed section is saved. Creator captions and complete cached transcripts still take precedence. Audio access/download and first model loading remain necessary; selecting a new video yields after the active speech section, rather than forcibly interrupting GPU inference.
 
 Fullscreen controls fade after 1.6 seconds. Subtitles and word lookup stay interactive. Move to the bottom of the video or focus a control with the keyboard to reveal transport controls; Escape still closes lookup and exits fullscreen. Motion is reduced when the system requests it. Cue rendering reuses the active subtitle index when safe and avoids unnecessary play-button DOM writes, and the hidden study page stops its visual work while Discover is open.
-
-Discover defaults to **Native audience**, with domestic conversation, interview and discussion queries rather than Japanese-learning seeds. The filter excludes recognizable learner-oriented titles/channels; turn it off to include them. Language and length filters still apply. Title-based audience classification is a heuristic.
 
 ## Hover dismissal and split-word reading repairs
 
