@@ -44,7 +44,8 @@ function createSearch({ run, videoInfo, peek = () => null, fastSearch, concurren
   async function search(query, value = {}) {
     const filters = discovery.options(value);
     const page = Math.max(1, Math.min(4, Math.floor(Number(value.page) || 1)));
-    const key = JSON.stringify([query, filters, page]);
+    const searchQuery = value.exact === true ? query : discovery.queryFor(query, filters);
+    const key = JSON.stringify([query, filters, page, searchQuery]);
     const old = cache.get(key);
     // Successful metadata is stable; a network error should not hide a video
     // behind "language unverified" for the entire normal cache lifetime.
@@ -52,7 +53,7 @@ function createSearch({ run, videoInfo, peek = () => null, fastSearch, concurren
     if (pending.has(key)) return pending.get(key);
     const task = (async () => {
       let raw;
-      if (page===1 && fastSearch) { try { raw={entries:await fastSearch(discovery.queryFor(query,filters)),hasMore:true}; } catch { /* Keep yt-dlp as the compatibility fallback. */ } }
+      if (page===1 && fastSearch) { try { raw={entries:await fastSearch(searchQuery),hasMore:true}; } catch { /* Keep yt-dlp as the compatibility fallback. */ } }
       if(!raw) { const { stdout } = await run(
         "yt-dlp",
         [
@@ -68,7 +69,7 @@ function createSearch({ run, videoInfo, peek = () => null, fastSearch, concurren
           "1",
           "--dump-single-json",
           "--playlist-start", String((page - 1) * 18 + 1),
-          "ytsearch" + (page * 18) + ":" + discovery.queryFor(query, filters),
+          "ytsearch" + (page * 18) + ":" + searchQuery,
         ],
         { timeout: 25000, maxBuffer: 4 * 1024 * 1024 },
       );

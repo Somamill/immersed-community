@@ -11,6 +11,32 @@ spec.loader.exec_module(installer)
 
 
 class InstallTests(unittest.TestCase):
+    def test_standalone_launcher_runs_with_only_bundled_and_system_tools(self):
+        launcher = Path(__file__).resolve().parents[1] / "desktop/launch.sh"
+        resources = self.folder / "Immersed Resources"
+        service = resources / "runtime"
+        tools = resources / "tools"
+        node = tools / "bin/node"
+        node.parent.mkdir(parents=True)
+        service.mkdir()
+        node.write_text(
+            '#!/bin/sh\nprintf "%s\\n" "$PATH" "$IMMERSED_BASE_PYTHON" '
+            '"$IMMERSED_APP_HOME" "$PYTHONDONTWRITEBYTECODE" "$@"\n'
+        )
+        node.chmod(0o755)
+        home = self.folder / "Clean Home"
+        result = subprocess.check_output(
+            ["/bin/sh", str(launcher), str(service), "--service"],
+            env={"PATH": "/usr/bin:/bin", "HOME": str(home)}, text=True,
+        ).splitlines()
+        self.assertEqual(result, [
+            f"{tools}/bin:{tools}/python/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            str(tools / "python/bin/python3.13"),
+            str(home / "Library/Application Support/Immersed Mac"),
+            "1",
+            "desktop/server.cjs",
+        ])
+
     def setUp(self):
         sandbox = tempfile.TemporaryDirectory()
         self.addCleanup(sandbox.cleanup)

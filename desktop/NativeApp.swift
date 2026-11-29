@@ -462,7 +462,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         guard message.frameInfo.isMainFrame, message.webView === web,
               message.frameInfo.request.url?.host == "127.0.0.1",
               let object = message.body as? [String: Any], let action = object["action"] as? String else { return }
-        if action == "openNetflix" {
+        if action == "openYouTubeSignIn" {
+            guard let value = object["url"] as? String, let url = URL(string: value),
+                  url.scheme == "https", url.host == "accounts.google.com",
+                  url.path == "/o/oauth2/v2/auth", url.user == nil, url.password == nil else { return }
+            NSWorkspace.shared.open(url)
+        } else if action == "openNetflix" {
             openNetflix(object["url"] as? String)
         } else if action == "closeNetflix" {
             closeNetflixPlayer()
@@ -679,6 +684,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         if webView === netflixView, navigationAction.targetFrame?.isMainFrame != false {
             guard url.scheme == "https", let host = url.host,
                   host == "netflix.com" || host.hasSuffix(".netflix.com") else { decisionHandler(.cancel); return }
+        }
+        if webView === web, webView.url?.host == "127.0.0.1",
+           navigationAction.targetFrame?.isMainFrame == true, navigationAction.navigationType == .linkActivated,
+           url.scheme == "https",
+           (url.host == "accounts.google.com" && url.path == "/o/oauth2/v2/auth") ||
+           (url.host == "www.youtube.com" && (url.path == "/feed/subscriptions" ||
+               url.path.range(of: #"^/channel/UC[A-Za-z0-9_-]{22}$"#, options: .regularExpression) != nil)) {
+            decisionHandler(.cancel)
+            NSWorkspace.shared.open(url)
+            return
         }
         if url.host == "accounts.google.com" {
             decisionHandler(.cancel)

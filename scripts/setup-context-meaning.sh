@@ -19,7 +19,7 @@ printf '%s' "$$" > .context-setup-lock/pid
 trap 'rm -f .context-setup-lock/pid; rmdir .context-setup-lock' EXIT
 trap 'exit 130' HUP INT TERM
 if [ ! -x .venv-context/bin/python ]; then
-  "${IMMERSED_PYTHON:-python3.13}" -m venv .venv-context
+  "${IMMERSED_PYTHON:-python3.13}" -m venv --clear .venv-context
 fi
 .venv-context/bin/python -m pip install -r "$source_dir/desktop/requirements-context.txt"
 .venv-context/bin/python -m pip check

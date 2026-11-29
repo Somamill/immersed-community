@@ -24,7 +24,7 @@ cp "$source_dir/desktop/player-bridge.js" "$staged_bundle/Contents/Resources/"
 if [ "${IMMERSED_BUNDLE_RUNTIME:-0}" = 1 ]; then
   runtime="$staged_bundle/Contents/Resources/runtime"
   mkdir -p "$runtime"
-  for directory in desktop server src assets scripts; do
+  for directory in desktop server src assets scripts licenses; do
     rsync -a --exclude node_modules --exclude __pycache__ --exclude .hallmark --exclude '* 2.*' --exclude .DS_Store "$source_dir/$directory" "$runtime/"
   done
   cp "$source_dir/package.json" "$source_dir/package-lock.json" "$source_dir/dictionary.json" "$runtime/"
@@ -34,6 +34,13 @@ if [ "${IMMERSED_BUNDLE_RUNTIME:-0}" = 1 ]; then
 fi
 channel="${IMMERSED_INSTALL_CHANNEL:-development}"
 if [ "${IMMERSED_BUNDLE_RUNTIME:-0}" = 1 ] && [ -n "${IMMERSED_SIGN_IDENTITY:-}" ]; then channel=direct; fi
+if [ -n "${IMMERSED_BUNDLED_TOOLS:-}" ]; then
+  test "${IMMERSED_BUNDLE_RUNTIME:-0}" = 1
+  tools="$staged_bundle/Contents/Resources/tools"
+  /usr/bin/ditto "$IMMERSED_BUNDLED_TOOLS" "$tools"
+  /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 13.5" "$staged_bundle/Contents/Info.plist"
+  (cd "$runtime/desktop" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+fi
 printf '%s\n' "$channel" > "$staged_bundle/Contents/Resources/InstallChannel"
 chmod 755 "$staged_bundle/Contents/MacOS/ImmersedMac"
 
@@ -47,7 +54,23 @@ if [ -n "${IMMERSED_SIGN_IDENTITY:-}" ]; then
     "Developer ID Application:"*) ;;
     *) printf 'Direct distribution requires a Developer ID Application identity.\n' >&2; exit 1 ;;
   esac
-  /usr/bin/codesign --force --options runtime --timestamp --sign "$IMMERSED_SIGN_IDENTITY" "$staged_bundle"
+  sign() {
+    if [ -n "${IMMERSED_SIGN_KEYCHAIN:-}" ]; then
+      set -- --keychain "$IMMERSED_SIGN_KEYCHAIN" "$@"
+    fi
+    /usr/bin/codesign --force --options runtime --timestamp --sign "$IMMERSED_SIGN_IDENTITY" "$@"
+  }
+  if [ -n "${IMMERSED_BUNDLED_TOOLS:-}" ]; then
+    # Python's native wheels are installed on demand. Only its interpreter
+    # can load libraries outside this signing team.
+    find "$tools/python" -type f \( -name '*.dylib' -o -name '*.so' \) -print0 |
+      xargs -0 -n 1 /usr/bin/codesign --force --timestamp --sign "$IMMERSED_SIGN_IDENTITY" ${IMMERSED_SIGN_KEYCHAIN:+--keychain} ${IMMERSED_SIGN_KEYCHAIN:+"$IMMERSED_SIGN_KEYCHAIN"}
+    sign --entitlements "$source_dir/desktop/macos-app/Python.entitlements" "$tools/python/bin/python3.13"
+    sign --entitlements "$source_dir/desktop/macos-app/Node.entitlements" "$tools/bin/node"
+    sign "$tools/bin/ffmpeg"
+    sign "$tools/bin/ffprobe"
+  fi
+  sign "$staged_bundle"
 else
   /usr/bin/codesign --force --sign - "$staged_bundle"
 fi

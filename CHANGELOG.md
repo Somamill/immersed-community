@@ -4,6 +4,16 @@ Dates use Asia/Tokyo. Each released update has a matching Git tag and GitHub Rel
 
 ## [Unreleased]
 
+## [0.22.15] - 2026-11-29
+
+Japanese Discover and drag-to-install Mac download
+
+### Changed
+
+- Discover automatically shows Japanese matches with a length dropdown beside the topics.
+- The Apple Silicon download includes its runtime tools. Drag Immersed into Applications and open it.
+- Browse YouTube subscriptions after connecting a Google account.
+
 ## [0.22.14] - 2026-11-26
 
 Green Mac appearance

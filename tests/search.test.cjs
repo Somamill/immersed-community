@@ -164,3 +164,55 @@ test('native discovery retains domestic discussion and hides recognizable learne
  assert.match(d.queryFor('社会',{nativeAudience:true,conversation:true}),/-日本語学習/);
  assert.doesNotMatch(d.queryFor('社会',{nativeAudience:true,conversation:true}),/^日本語/);
 });
+
+test("discovery spreads first results across channels without dropping videos", () => {
+  const { balanceChannels, topics } = require("../desktop/discovery.js");
+  const items = [
+    { id: "1", channel: "Channel A" }, { id: "2", channel: "channel a " },
+    { id: "3", channel: "Channel B" }, { id: "4" },
+  ];
+  assert.deepEqual(balanceChannels(items).map(item => item.id), ["1", "3", "4", "2"]);
+  assert.ok(topics.every(([, queries]) => new Set(queries).size >= 2));
+});
+
+test("desktop consent uses PKCE, validates state and fetches paginated subscriptions", async t => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { createHash } = require("node:crypto");
+  const { createYouTubeAccount } = require("../desktop/youtube-account.cjs");
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "immersed-oauth-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const configFile = path.join(directory, "oauth.json");
+  let calls = 0, link;
+  const account = createYouTubeAccount({ configFile, request: async (url, options) => {
+    calls++;
+    if (typeof url === "string") {
+      assert.equal(url, "https://oauth2.googleapis.com/token");
+      assert.equal(options.body.get("redirect_uri"), link.searchParams.get("redirect_uri"));
+      assert.equal(createHash("sha256").update(options.body.get("code_verifier")).digest("base64url"),
+        link.searchParams.get("code_challenge"));
+      return Response.json({ access_token: "test-token", expires_in: 3600, scope: link.searchParams.get("scope") });
+    }
+    assert.equal(url.searchParams.get("mine"), "true");
+    assert.equal(url.searchParams.get("pageToken"), "next");
+    assert.equal(options.headers.Authorization, "Bearer test-token");
+    return Response.json({ items: [{ snippet: { title: "Japanese channel", resourceId: { channelId: "UC" + "a".repeat(22) } } }] });
+  }});
+  assert.equal(account.status().configured, false);
+  assert.throws(() => account.configure('{"web":{}}'), /Desktop app/);
+  assert.equal(account.configure(JSON.stringify({ installed: {
+    client_id: "test.apps.googleusercontent.com", client_secret: "test-only",
+  }})).configured, true);
+  assert.equal(fs.statSync(configFile).mode & 0o777, 0o600);
+  link = new URL(account.connect(4765));
+  assert.match(link.searchParams.get("redirect_uri"), /^http:\/\/127\.0\.0\.1:4765\//);
+  assert.equal(await account.complete(new URLSearchParams({ code: "test", state: "wrong" })), false);
+  assert.equal(calls, 0);
+  const callback = new URLSearchParams({ code: "test", state: link.searchParams.get("state") });
+  assert.equal(await account.complete(callback), true);
+  assert.equal(await account.complete(callback), false);
+  assert.equal((await account.list("next")).items[0].title, "Japanese channel");
+  account.disconnect();
+  await assert.rejects(account.list(), /Sign in/);
+});

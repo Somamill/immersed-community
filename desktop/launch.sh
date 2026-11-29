@@ -16,6 +16,13 @@ if [ "${2:-}" != "--service" ]; then
   exit 0
 fi
 # Run immutable installed source and keep the existing data directories.
+tools="$source_dir/../tools"
+if [ -x "$tools/bin/node" ]; then
+  tools="$(CDPATH= cd -- "$tools" && pwd)"
+  export PATH="$tools/bin:$tools/python/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  export IMMERSED_BASE_PYTHON="$tools/python/bin/python3.13"
+  export PYTHONDONTWRITEBYTECODE=1
+fi
 export IMMERSED_APP_HOME="$app_home"
 export IMMERSED_DATA_ROOT="$app_home"
 export IMMERSED_PYTHON="$app_home/.venv/bin/python"
