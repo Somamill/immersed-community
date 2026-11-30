@@ -9,3 +9,5 @@ The launcher serves immutable source from the installed app or development check
 Use Node 24+ with both npm installs, the project’s targeted Node/Python and Chromium/WebKit checks, and the native Swift build on Apple Silicon. Keep hosted Actions disabled. Verify the signed artifact at its intended destination and use the authorized release workflow before publication. An ad-hoc local build verifies development behavior. It provides no notarization evidence.
 
 The public landing page is `README.md`. Its Mac gallery uses scoped captures of the current public build, with an original sample file and public results. See `docs/SCREENSHOTS.md` for provenance and update guidance.
+
+The Windows and Linux x64 preview archives use the same desktop Node service and renderer in the isolated Chromium window under `desktop/portable/`. They use system media tools and CPU speech recognition. Provider and MLX features specific to macOS remain in the native build. See `docs/WINDOWS-LINUX.md`.

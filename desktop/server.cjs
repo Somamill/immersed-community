@@ -22,6 +22,7 @@ const run = (file, args, options = {}) =>
   );
 fs.mkdirSync(cache, { recursive: true });
 const setup = process.env.IMMERSED_APP_HOME ? desktopSetup(process.env.IMMERSED_APP_HOME, root) : null;
+const portable = process.env.IMMERSED_INSTALL_CHANNEL === "portable";
 const appUpdates = require("./app-updates.cjs").createAppUpdates({
   home: process.env.IMMERSED_DATA_ROOT || root, version: require("../package.json").version,
   channel: process.env.IMMERSED_INSTALL_CHANNEL || "development", signal: processAbort.signal,
@@ -57,7 +58,7 @@ function ensureSpeechWorker() {
   const child = spawn(
     python,
     [path.join(__dirname, "transcribe.py"), "--worker"],
-    { stdio: ["pipe", "pipe", "pipe"], detached: true },
+    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" },
   );
   worker = child;
   speechChildren.add(child);
@@ -92,7 +93,7 @@ function ensureSpeechWorker() {
             : message.cues;
         task.progress({
           status: "processing",
-          stage: message.stage || "Recognizing this minute on Apple Silicon",
+          stage: message.stage || "Recognizing this section",
           phase: message.phase,
           cues: task.cues,
           processedSeconds: message.processedSeconds || 0,
@@ -658,7 +659,9 @@ async function fallback(req, res) {
       "Content-Security-Policy":
         "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; connect-src 'self'; media-src 'self' blob:; img-src 'self' data: https://i.ytimg.com",
     });
-    return fs.createReadStream(path.join(__dirname, "index.html")).pipe(res);
+    const index = path.join(__dirname, "index.html");
+    if (portable) return res.end(fs.readFileSync(index, "utf8").replace('<html lang="en"', '<html data-portable="true" lang="en"'));
+    return fs.createReadStream(index).pipe(res);
   }
   if (
     ["/shared/preferences-core.js", "/shared/learning-core.js"].includes(
@@ -773,7 +776,7 @@ const server = http.createServer(async (req, res) => {
       const feature = url.searchParams.get("feature");
       if (setup && req.method === "POST") {
         if (feature === "dictionary") void setup.language({ retry: true }).catch(() => {});
-        else if (feature === "context") void prepareContext(true).catch(() => {});
+        else if (feature === "context" && !portable) void prepareContext(true).catch(() => {});
         else if (feature === "speech") void setup.speech({ retry: true }).catch(() => {});
         else return json(res, 400, { error: "Unknown setup feature" });
       }
@@ -787,7 +790,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (!languageHandler) setup.activateNode();
         if (url.pathname.endsWith("/context-meaning") && !setup.contextReady()) {
-          void prepareContext().catch(() => {});
+          if (!portable) void prepareContext().catch(() => {});
           return json(res, 200, { status: "unavailable" });
         }
       }

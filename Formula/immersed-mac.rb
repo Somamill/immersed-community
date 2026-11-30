@@ -1,8 +1,8 @@
 class ImmersedMac < Formula
   desc "Japanese video immersion, Netflix subtitles and local audiobooks for macOS"
   homepage "https://github.com/Somamill/immersed-community"
-  url "https://github.com/Somamill/immersed-community/releases/download/v0.22.15/immersed-mac-0.22.15.tar.gz"
-  sha256 "f3d06b768309b3c15b4df12262e55d5e64ffc9b751ed74b0a5e0d7d4aec89349"
+  url "https://github.com/Somamill/immersed-community/releases/download/v1.1.0/immersed-mac-1.1.0.tar.gz"
+  sha256 "d0857459513b8e0473dbfe715b8e9132d69f377e02301d529ea71dc5964ea269"
   head "https://github.com/Somamill/immersed-community.git", branch: "main"
   depends_on :macos
   depends_on "node"

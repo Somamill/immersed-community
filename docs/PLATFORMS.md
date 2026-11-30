@@ -1,5 +1,7 @@
 # Immersed platform capabilities
 
+[Windows and Linux x64 portable previews](WINDOWS-LINUX.md) reuse the desktop study interface. The Mac edition includes Netflix original-caption integration and Apple Silicon MLX features.
+
 | Workflow | Community Mac | iPhone / iPad App Store |
 | --- | --- | --- |
 | Install | [Signed Mac release and Homebrew source](https://github.com/Somamill/immersed-community/releases/latest) | [App Store](https://apps.apple.com/us/app/immersed-learn-japanese/id6834110293) |

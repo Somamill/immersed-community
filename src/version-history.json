@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.1.0",
+    "date": "2026-11-30",
+    "title": "Immersed 1.1.0",
+    "notes": [
+      "The signed Apple Silicon Mac release continues with the full Japanese study experience.",
+      "Portable Windows and Linux previews bring the shared study player to x64 desktops."
+    ],
+    "changelogFormat": 1
+  },
+  {
     "version": "0.22.15",
     "date": "2026-11-29",
     "title": "Japanese Discover and drag-to-install Mac download",

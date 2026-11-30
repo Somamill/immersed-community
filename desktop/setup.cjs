@@ -61,7 +61,7 @@ function createSetup({ home, root, steps, env = process.env, now = Date.now }) {
       save(name, { status: "preparing", revision: step.revision });
       try {
         for (const [command, ...args] of step.commands()) await new Promise((resolve, reject) => {
-          child = spawn(command, args, { cwd: root, env: { ...env, NODE_PATH: process.env.NODE_PATH }, detached: true, stdio: ["ignore", "inherit", "inherit"] });
+          child = spawn(command, args, { cwd: root, env: { ...env, NODE_PATH: process.env.NODE_PATH }, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "inherit", "inherit"] });
           const runningChild = child;
           const timeout = setTimeout(() => signalGroup(runningChild, "SIGKILL"), 25 * 60_000);
           child.once("error", reject);

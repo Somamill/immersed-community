@@ -38,7 +38,7 @@ def speech_context(value):
 
 
 def recognizer():
-    if platform.machine() == 'arm64':
+    if platform.system() == 'Darwin' and platform.machine() == 'arm64':
         import mlx_whisper
         def run(path):
             global _loaded_quality
