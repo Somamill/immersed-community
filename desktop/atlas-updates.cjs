@@ -71,7 +71,9 @@ function createAtlasUpdater({root, run, getSpec = () => require('../server/atlas
     fs.writeFileSync(manifest,JSON.stringify(spec));
     status = 'updating'; error = '';
     let restoreFailed = false;
-    task = Promise.resolve().then(() => run('/usr/bin/nice', ['-n','10','python3',path.join(root,'scripts/build-atlas.py')],
+    const python = process.env.IMMERSED_BASE_PYTHON || 'python3';
+    const command = process.platform === 'win32' ? [python] : ['/usr/bin/nice', '-n', '10', python];
+    task = Promise.resolve().then(() => run(command[0], [...command.slice(1),path.join(root,'scripts/build-atlas.py')],
       {env:{...process.env,KOTOBA_ATLAS_SPEC:manifest},timeout:10*60*1000,maxBuffer:1024*1024}))
       .then(() => { reload(); if (getSpec().sha256 !== spec.sha256) throw Error('The dictionary update could not be verified.'); status='complete'; })
       .catch(() => {

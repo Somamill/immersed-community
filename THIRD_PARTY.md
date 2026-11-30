@@ -116,3 +116,7 @@ The signed DMG includes Node.js 24.22.3 (MIT and bundled dependency notices), CP
 - Python build and source information: https://github.com/astral-sh/python-build-standalone/releases/tag/20261124
 - YouTube extraction tools: https://github.com/yt-dlp/yt-dlp and https://github.com/yt-dlp/ejs
 - FFmpeg source: https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz
+
+## Windows and Linux portable runtime
+
+The portable previews use [Electron 45.5.0](https://github.com/electron/electron/releases/tag/v45.5.0) (MIT). The archives contain the upstream Electron and Chromium license files, including Chromium's bundled component notices. FFmpeg, Python and yt-dlp for these platforms are installed separately.

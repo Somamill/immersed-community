@@ -6,15 +6,23 @@ const write = (p, data) => fs.writeFileSync(path.join(root, p), JSON.stringify(d
 const [increment, ...args] = process.argv.slice(2);
 const history = read('src/version-history.json');
 const current = history[0].version.split('.').map(Number);
-if (!['major', 'minor', 'patch'].includes(increment)) throw new Error('Usage: npm run version:update -- patch --title "Title" --note "Change" [--note "Change"]');
+const explicit = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/.test(increment || '');
+if (!explicit && !['major', 'minor', 'patch'].includes(increment)) throw new Error('Usage: npm run version:update -- <major|minor|patch|version> --title "Title" --note "Change"');
 const titleIndex = args.indexOf('--title');
 const title = titleIndex >= 0 ? args[titleIndex + 1] : undefined;
 const notes = args.flatMap((arg, i) => arg === '--note' && args[i + 1] ? [args[i + 1]] : []);
 if (!title || !notes.length) throw new Error('Provide a title and at least one release note.');
-const index = ['major', 'minor', 'patch'].indexOf(increment);
-current[index]++;
-for (let i = index + 1; i < 3; i++) current[i] = 0;
-const version = current.join('.');
+let version = increment;
+if (explicit) {
+  const requested = increment.split('.').map(Number);
+  const difference = requested.findIndex((part, index) => part !== current[index]);
+  if (difference < 0 || requested[difference] < current[difference]) throw new Error('The release version must be newer.');
+} else {
+  const index = ['major', 'minor', 'patch'].indexOf(increment);
+  current[index]++;
+  for (let i = index + 1; i < 3; i++) current[i] = 0;
+  version = current.join('.');
+}
 const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 history.unshift({ version, date, title, notes, changelogFormat: 1 });
 const pkg = read('package.json'); pkg.version = version;

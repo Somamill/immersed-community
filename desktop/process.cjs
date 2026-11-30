@@ -2,6 +2,11 @@ const { spawn } = require("node:child_process");
 
 function signalGroup(child, signal) {
   if (!child?.pid) return;
+  if (process.platform === "win32") {
+    const stop = spawn("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
+    stop.once("error", () => child.kill(signal));
+    return;
+  }
   try { process.kill(-child.pid, signal); } catch (error) {
     if (error.code !== "ESRCH") throw error;
   }
@@ -10,7 +15,7 @@ function signalGroup(child, signal) {
 function run(file, args, { signal, timeout = 0, maxBuffer = 1024 * 1024, env } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    const child = spawn(file, args, { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(file, args, { env, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     let error, force;
     const stop = reason => {
       if (error) return;

@@ -1,4 +1,5 @@
 "use strict";
+const portableDesktop = document.documentElement.dataset.portable === "true";
 const $ = (id) => document.getElementById(id),
   el = (tag, text, cls) => {
     const e = document.createElement(tag);
@@ -212,7 +213,8 @@ function speechProgress(data = null) {
   const measured = data.phase === "recognizing" && data.duration > 0;
   const percent = Math.max(0, Math.min(100, Math.floor(100 * (data.processedSeconds || 0) / data.duration)));
   const stage = data.phase === "recognizing" ? "Transcribing" : data.phase === "loading" ? "Loading model" : /audio/i.test(data.stage || "") ? "Preparing audio" : "Preparing subtitles";
-  $("speechStage").textContent = (extras.speechQuality === "accurate" ? "Large v3" : "Whisper Turbo") + " · " + stage;
+  const model = portableDesktop ? "Whisper on CPU" : extras.speechQuality === "accurate" ? "Large v3" : "Whisper Turbo";
+  $("speechStage").textContent = model + " · " + stage;
   $("speechPercent").textContent = measured ? percent + "%" : "Preparing…";
   if (measured) bar.value = percent; else bar.removeAttribute("value");
 }
@@ -503,6 +505,7 @@ $("netflixRetry").onclick = () => {
   window.webkit?.messageHandlers?.immersed?.postMessage({action:"netflixRepair"});
 };
 $("netflixSafari").onclick = () => window.webkit?.messageHandlers?.immersed?.postMessage({action:"netflixSafari"});
+$("netflixButton").hidden = portableDesktop;
 $("netflixButton").onclick = () => openNetflix();
 $("netflixBrowse").onclick = () => openNetflix();
 $("leaveNetflix").onclick = () => {
@@ -1462,7 +1465,7 @@ async function showLibrary() {
     body.append(
       el(
         "p",
-        "Media, chapters and generated transcripts stay on this Mac. Imported media and saved transcripts work without an internet connection.",
+        "Media, chapters and generated transcripts are stored locally. Imported media and saved transcripts work without an internet connection.",
         "hint",
       ),
     );
@@ -1488,7 +1491,7 @@ async function showLibrary() {
       const removeButton = button("Remove", async () => {
         if (!confirming) {
           confirming = true;
-          removeButton.textContent = "Remove from this Mac?";
+          removeButton.textContent = "Remove from this device?";
           return;
         }
         try {
@@ -1872,7 +1875,7 @@ function renderUpdateSettings(body, checkNow) {
   body.append(el("h3", "App updates"), message, button, label, download);
   function present(state) {
     message.textContent = "Installed version: " + state.version;
-    if (!state.supported) message.textContent += ". Development build.";
+    if (!state.supported) message.textContent += portableDesktop ? ". Portable preview." : ". Development build.";
     if (state.channel === "brew")
       message.textContent += ". Use brew upgrade Somamill/immersed-community/immersed-mac, or add --fetch-HEAD for a HEAD installation.";
     if (state.available) message.textContent += " Version " + state.latest + " is available.";
@@ -1880,8 +1883,11 @@ function renderUpdateSettings(body, checkNow) {
     if (state.error) message.textContent += " " + state.error;
     button.hidden = label.hidden = !state.supported;
     auto.checked = state.auto;
-    download.hidden = !state.available || state.channel !== "direct";
-    if (!download.hidden) download.href = state.url;
+    download.hidden = !portableDesktop && (!state.available || state.channel !== "direct");
+    if (portableDesktop) {
+      download.textContent = "View downloads";
+      download.href = "https://github.com/Somamill/immersed-community/releases/latest";
+    } else if (!download.hidden) download.href = state.url;
     scheduleUpdateCheck(state);
   }
   const check = async () => {
@@ -1908,6 +1914,10 @@ function renderSetupSettings(body) {
   const speech = el("button", "Retry speech setup");
   speech.hidden = true;
   const names = { dependencies: "Language components", dictionary: "Dictionary", statistics: "Phrase data", context: "Context model", speech: "Speech runtime" };
+  if (portableDesktop) {
+    delete names.statistics;
+    delete names.context;
+  }
   const labels = { unchecked: "Checked on first use", needed: "Not prepared", queued: "Queued", preparing: "Preparing", failed: "Setup failed, retry available", ready: "Ready" };
   let timer, dictionaryWasPending = false;
   async function refresh(feature) {
@@ -1918,7 +1928,7 @@ function renderSetupSettings(body) {
       status.textContent = Object.entries(names).map(([key, name]) => name + ": " + labels[states[key].status]).join(" · ");
       if (states.speech.status === "ready") status.textContent += ". Speech models are prepared on demand.";
       dictionary.hidden = states.dictionary.status === "ready";
-      context.hidden = states.context.status === "ready";
+      context.hidden = portableDesktop || states.context.status === "ready";
       speech.hidden = states.speech.status !== "failed";
       dictionary.disabled = [states.dependencies, states.dictionary].some(state => ["queued", "preparing"].includes(state.status));
       context.disabled = ["queued", "preparing"].includes(states.context.status);
@@ -1933,6 +1943,7 @@ function renderSetupSettings(body) {
   dictionary.onclick = () => void refresh("dictionary");
   context.onclick = () => void refresh("context");
   speech.onclick = () => void refresh("speech");
+  context.hidden = portableDesktop;
   body.append(el("h3", "Local setup"), status, dictionary, context, speech);
   void refresh();
 }
@@ -2036,7 +2047,7 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
     null,
     true,
   );
-  setting(
+  if (!portableDesktop) setting(
     body,
     "Block ad requests",
     "WebKit blocks known advertising domains and ad request paths. Same-origin YouTube video ads may still appear.",
@@ -2064,8 +2075,8 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
     setting(body, "Also show Netflix’s original subtitles", "", "netflixOriginal", null, true);
     body.append(button("Choose audio and subtitles in Netflix", () => { closePanel(); netflixCommand("subtitles"); }));
   }
-  setting(body, "Read captions from video", "Match Japanese text visible in the video. Uses small frame downloads.", "screenCaptionCheck", null, true);
-  if (source?.type !== "netflix") setting(
+  if (!portableDesktop) setting(body, "Read captions from video", "Match Japanese text visible in the video. Uses small frame downloads.", "screenCaptionCheck", null, true);
+  if (!portableDesktop && source?.type !== "netflix") setting(
     body,
     "Speech model",
     "Turbo is the default. The alternate large-v3 model can produce different spelling or more kana and is not always more accurate. Its first use downloads model weights.",
@@ -2080,7 +2091,7 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
     el("h3", "Settings backup"),
     el(
       "p",
-      "Settings and saved words stay on this Mac. Export a backup to iCloud Drive through the Mac save dialog. Automatic iPhone/Mac sync is deferred until Apple signing is configured.",
+      portableDesktop ? "Settings and saved words stay on this device. Export a backup to keep a local copy." : "Settings and saved words stay on this Mac. Export a backup to iCloud Drive through the Mac save dialog. Automatic iPhone/Mac sync is deferred until Apple signing is configured.",
       "hint",
     ),
     button("Export backup", exportBackup),

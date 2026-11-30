@@ -4,6 +4,15 @@ Dates use Asia/Tokyo. Each released update has a matching Git tag and GitHub Rel
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-30
+
+Immersed 1.1.0
+
+### Changed
+
+- The signed Apple Silicon Mac release continues with the full Japanese study experience.
+- Portable Windows and Linux previews bring the shared study player to x64 desktops.
+
 ## [0.22.15] - 2026-11-29
 
 Japanese Discover and drag-to-install Mac download

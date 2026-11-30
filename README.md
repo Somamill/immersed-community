@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/icon.png" width="72" alt="Immersed app icon" /></p>
 <h1 align="center">Immersed.</h1>
-<p align="center"><strong>Learn Japanese from what you want to watch.</strong><br />A free, open-source immersion player for Apple Silicon Macs.</p>
+<p align="center"><strong>Learn Japanese from what you want to watch.</strong><br />A free, open-source Japanese immersion player. Full Mac edition and Windows/Linux previews.</p>
 
 <p align="center">
   <a href="https://github.com/Somamill/immersed-community/releases/latest"><img src="https://img.shields.io/github/v/release/Somamill/immersed-community?style=flat-square&amp;logo=apple&amp;label=Mac%20release&amp;color=36754e" alt="Latest Mac release" /></a>
@@ -13,6 +13,7 @@
   <a href="https://github.com/Somamill/immersed-community/releases/latest"><strong>Download for Mac</strong></a> |
   <a href="#mac-features">Mac features</a> |
   <a href="#install-on-mac">Install guide</a> |
+  <a href="#windows-and-linux-previews">Windows and Linux</a> |
   <a href="CHANGELOG.md">Changelog</a> |
   <a href="SUPPORT.md">Support</a>
 </p>
@@ -82,6 +83,10 @@ immersed-mac
 To update a stable install, run `brew update` and `brew upgrade Somamill/immersed-community/immersed-mac`. The [Mac guide](docs/MACOS.md#install-and-launch) covers updating a direct download, older taps and HEAD installs.
 
 </details>
+
+## Windows and Linux previews
+
+[Download the Windows 11 or Linux x64 archive](https://github.com/Somamill/immersed-community/releases/latest). Extract and open the portable app. [Setup and platform differences](docs/WINDOWS-LINUX.md) lists the local tools for importing media, dictionary setup and CPU speech recognition.
 
 ## iPhone and iPad
 
