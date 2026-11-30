@@ -216,3 +216,29 @@ test("desktop consent uses PKCE, validates state and fetches paginated subscript
   account.disconnect();
   await assert.rejects(account.list(), /Sign in/);
 });
+
+test('changing local Discover filters shares one provider listing and keeps each result set distinct', async () => {
+  let calls = 0, now = 0;
+  const manager = createSearch({
+    now: () => now,
+    fastSearch: async () => {
+      calls++;
+      return [
+        { id: "aaaaaaaaaaa", title: "短い対談", duration: 1200 },
+        { id: "bbbbbbbbbbb", title: "長い対談", duration: 3600 },
+      ];
+    },
+    run: async () => { throw Error("unused"); },
+    peek: () => ({ language: "ja" }),
+  });
+  const [all, long] = await Promise.all([
+    manager.search("文化", { exact: true }),
+    manager.search("文化", { exact: true, minimumMinutes: 30 }),
+  ]);
+  assert.deepEqual(all.items.map(item => item.id), ["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+  assert.deepEqual(long.items.map(item => item.id), ["bbbbbbbbbbb"]);
+  assert.equal(calls, 1);
+  now = 30001;
+  await manager.search("文化", { exact: true, minimumMinutes: 60 });
+  assert.equal(calls, 2);
+});

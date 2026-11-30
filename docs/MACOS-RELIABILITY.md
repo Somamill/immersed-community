@@ -42,3 +42,13 @@ Build and package checks ran locally. An ad-hoc DMG and Homebrew source archive 
 Native staging used `IMMERSED_APPLICATIONS_DIR="$scratch" IMMERSED_BUNDLE_RUNTIME=1 /bin/sh desktop/install-app.sh` and `codesign --verify --deep --strict "$scratch/immersed.app"`. A second native install removed a deliberately obsolete resource. Installer fixtures also exercised wrong identity, failed rename, failed final verification, signature rejection and recovery from an interrupted backup. The native smoke used the staged app binary with an isolated `IMMERSED_APP_HOME` and spare `IMMERSED_MAC_PORT`.
 
 Release readiness is separate from these checks. The updater verifies the official repository, stable tag, exact channel asset and published SHA-256 metadata. The direct channel also requires the publisher's signed/notarized release declaration. Use `Distribution: Developer ID signed and notarized.` only after verifying the release artifact. The artifact is still subject to normal macOS signature and Gatekeeper checks. No installer runs automatically. This branch has no new Developer ID-signed/notarized artifact or release tag. Actual release staging still requires a versioned formula archive with its matching checksum, a verified signed and notarized download, and an upgrade smoke on that artifact.
+
+## Shared subtitle navigation and Discover filters
+
+The renderer indexes cue start times and retains overlap information for regular rendering, subtitle navigation and pause-after-subtitle. Find in subtitles searches the available transcript locally and seeks to the timestamped result. It leaves playback paused so the selected line can be reviewed.
+
+A local Node 26.13.1 microbenchmark on Apple Silicon compared the previous linear seek/gap lookup with the indexed lookup. It used 30,000 cues across 15 synthetic hours and twelve batches of 3,000 deterministic seek and gap times. All query results matched. The median time per lookup went from 341 to 0.25 microseconds after building the index. The first indexed lookup took 2.9 ms, including setup. These figures cover cue selection. Regular playback already reuses the active cue when possible.
+
+Discover caches the normalized provider listing for 30 seconds, independently of local filter results. The Node regression checks that concurrent duration filters use one provider listing and return distinct result sets. Language verification and its failure retry interval are covered separately.
+
+Run `node --test tests/subtitle-playback.test.cjs tests/search.test.cjs` and `npx playwright test --config playwright.mac.config.ts --grep 'find in subtitles|Discover automatically|Discover shares length|more discovery results|Discovery fills'` for targeted coverage.

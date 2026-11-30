@@ -83,6 +83,7 @@ Hover briefly to look up a word and pause playback; leaving the lookup resumes o
 - Space / K: play or pause.
 - Left / Right: previous or next sentence.
 - J / L: previous or next subtitle block.
+- Slash (/): find text in available subtitles. The magnifier beside **Watch & read** opens the same search. Pick a timestamped result to jump directly to the line.
 - Command-L: focus search.
 - Command-O: native file picker.
 - Command-comma: settings.

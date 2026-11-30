@@ -329,14 +329,14 @@ function play() {
   if (localMedia) localMedia.play().catch((e) => status(e.message, true));
   else youtube?.playVideo?.();
 }
-function seekTo(t) {
+function seekTo(t, targetIndex) {
   subtitleBoundary.reset(); subtitlePauseCue = null;
   closeLookup();
   if (source) {
     positions[source.type + ":" + source.id] = Math.max(0, t);
     try { localStorage.setItem("immersed.positions", JSON.stringify(positions)); } catch {}
   }
-  cueSeek = { index: cues.findIndex(c => c.start <= t + 0.02 && t < c.end), until: performance.now() + 1600, paused: !playing(), from: currentTime() };
+  cueSeek = { index: targetIndex ?? cues.findIndex(c => c.start <= t + 0.02 && t < c.end), until: performance.now() + 1600, paused: !playing(), from: currentTime() };
   if (netflix) { netflix.navigationCue = netflix.paused && cueSeek.index >= 0 ? {index:cueSeek.index,cue:cues[cueSeek.index]} : null; netflix.time = Math.max(0, t); netflixCommand("seek", netflix.time); }
   else if (localMedia) localMedia.currentTime = Math.max(0, t);
   else youtube?.seekTo?.(Math.max(0, t), true);
@@ -982,17 +982,19 @@ function bindJapanesePunctuation(line) {
   }
 }
 const captionGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-async function renderCue() {
-  if (selected && lookupAnchor && lookupCue && (currentTime() < lookupCue.start - .5 || currentTime() > lookupCue.end + .5)) closeLookup();
+async function renderCue(t = currentTime()) {
+  if (selected && lookupAnchor && lookupCue && (t < lookupCue.start - .5 || t > lookupCue.end + .5)) closeLookup();
+  const find = $("findSubtitle");
+  const canFind = !!source && cues.length > 0;
+  if (find.disabled === canFind) find.disabled = !canFind;
   if (!cues.length && !netflix?.visibleCue) {
     if (lookupAnchor) closeLookup();
-    renderGeneration++;
+    if (renderedCue) { renderGeneration++; renderedCue = null; }
     cueIndex = -1;
-    if (source) $("subtitles").textContent = "";
+    if (source && $("subtitles").hasChildNodes()) $("subtitles").replaceChildren();
     return;
   }
-  const t = currentTime();
-  let i = cueIndex >= 0 && cues[cueIndex]?.start <= t && t < cues[cueIndex]?.end && (!cues[cueIndex + 1] || cues[cueIndex + 1].start > t) ? cueIndex : cues.findLastIndex((c) => c.start <= t && t < c.end);
+  let i = cueIndex >= 0 && cues[cueIndex]?.start <= t && t < cues[cueIndex]?.end && (!cues[cueIndex + 1] || cues[cueIndex + 1].start > t) ? cueIndex : ImmersedSubtitlePlayback.activeIndex(cues, t);
   if (i < 0 && !netflix) i = ImmersedSubtitlePlayback.readableIndex(cues, t, extras.playbackRate);
   let cue = cues[i];
   if (netflix?.visibleObserved) { i = netflix.visibleIndex ?? -1; cue = netflix.visibleCue; }
@@ -1455,6 +1457,53 @@ function button(text, action) {
   const b = el("button", text);
   b.onclick = action;
   return b;
+}
+function findInSubtitles() {
+  if (!source || !cues.length) return;
+  const current = source;
+  const body = showPanel("Find in subtitles");
+  const input = el("input");
+  input.type = "search";
+  input.maxLength = 120;
+  input.placeholder = "Search available subtitles";
+  input.setAttribute("aria-label", "Search available subtitles");
+  const status = el("p", "", "hint");
+  status.setAttribute("role", "status");
+  const results = el("div", null, "subtitleSearchResults");
+  body.append(input, status, results);
+  const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+  let timeline, entries;
+  input.oninput = () => {
+    const query = normalize(input.value);
+    results.replaceChildren();
+    status.textContent = "";
+    if (!query) return;
+    if (timeline !== cues || timeline.length !== entries.length) {
+      timeline = cues;
+      entries = cues.map(cue => ({ cue, text: normalize(cue.text) }));
+    }
+    let count = 0;
+    for (const { cue, text } of entries) {
+      if (!text.includes(query) || !Number.isFinite(cue.start) || !(cue.end > cue.start)) continue;
+      if (++count > 50) continue;
+      const match = button("", () => {
+        if (source?.type !== current.type || source.id !== current.id) return;
+        const index = cues.indexOf(cue);
+        closePanel();
+        seekTo(cue.start + Math.min(.015, (cue.end - cue.start) / 2), index >= 0 ? index : undefined);
+      });
+      match.append(el("span", formatDuration(cue.start), "hint"), el("span", cue.text));
+      results.append(match);
+    }
+    status.textContent = count > 50 ? `Showing 50 of ${count} matches` : count === 0 ? "No matching subtitles" : count === 1 ? "1 match" : `${count} matches`;
+  };
+  input.onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing && results.firstElementChild) {
+      event.preventDefault();
+      results.firstElementChild.click();
+    }
+  };
+  input.focus();
 }
 async function showLibrary() {
   const body = showPanel("Library");
@@ -2603,7 +2652,7 @@ function skip(direction) {
   if (!cues.length) return;
   const t = currentTime();
   const heldIndex = subtitlePauseCue ? cues.indexOf(subtitlePauseCue) : -1;
-  const active = heldIndex >= 0 ? heldIndex : netflix?.navigationCue ? netflix.navigationCue.index : cueSeek?.index >= 0 ? cueSeek.index : netflix?.visibleIndex >= 0 ? netflix.visibleIndex : cues.findLastIndex(c => c.start <= t && t < c.end);
+  const active = heldIndex >= 0 ? heldIndex : netflix?.navigationCue ? netflix.navigationCue.index : cueSeek?.index >= 0 ? cueSeek.index : netflix?.visibleIndex >= 0 ? netflix.visibleIndex : ImmersedSubtitlePlayback.activeIndex(cues, t);
   const index = active >= 0
     ? Math.max(0, Math.min(cues.length - 1, active + direction))
     : direction < 0 ? cues.findLastIndex(c => c.end <= t) : cues.findIndex(c => c.start > t);
@@ -2792,6 +2841,7 @@ $("libraryButton").onclick = showLibrary;
 $("wordsButton").onclick = showWords;
 $("understanding").onclick = showWords;
 $("settingsButton").onclick = showSettings;
+$("findSubtitle").onclick = findInSubtitles;
 window.showSettings = showSettings;
 window.showLibrary = showLibrary;
 window.showWords = showWords;
@@ -2843,6 +2893,10 @@ $("settingsInput").onchange = async () => {
   }
 };
 document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && source && cues.length &&
+      !e.target.closest?.('input,textarea,select,[contenteditable="true"]') && !$("panel").open && $("discovery").hidden) {
+    e.preventDefault(); findInSubtitles(); return;
+  }
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing && ["ArrowLeft", "ArrowRight"].includes(e.key) &&
       !e.target.closest?.('input,textarea,select,[contenteditable="true"]') && !$("panel").open) {
     e.preventDefault(); navigateWord(e.key === "ArrowLeft" ? -1 : 1); return;
@@ -2910,23 +2964,24 @@ function tick(t) {
     last = t;
     const sourceKey = source ? source.type + ":" + source.id : null;
     if (sourceKey !== boundarySource) { boundarySource = sourceKey; subtitleBoundary.reset(); subtitlePauseCue = null; }
-    if (playing()) subtitlePauseCue = null;
-    const finished = subtitleBoundary.update({time: currentTime(), playing: playing(),
+    const time = currentTime(), isPlaying = playing();
+    if (isPlaying) subtitlePauseCue = null;
+    const finished = subtitleBoundary.update({time, playing: isPlaying,
       enabled: extras.pauseAfterSubtitle && !!source && (!netflix || netflix.fullTrack) && !selected,
       cues, rate: extras.playbackRate});
     if (finished) { pause(); subtitlePauseCue = finished; cueIndex = -1; }
-    if (source && playing() && t - lastPositionSave > 5000) {
+    if (source && isPlaying && !finished && t - lastPositionSave > 5000) {
       lastPositionSave = t;
-      positions[source.type + ":" + source.id] = currentTime();
+      positions[source.type + ":" + source.id] = time;
       try {
         localStorage.setItem("immersed.positions", JSON.stringify(positions));
       } catch {}
     }
-    void renderCue();
+    void renderCue(time);
     scanCurrentVideoCaption(t);
     $("replay").disabled = !(lookupCue || netflix?.navigationCue?.cue || renderedCue);
-    const isPlaying = playing();
-    if (isPlaying !== lastPlayingState) { lastPlayingState = isPlaying; setPlayIcon(isPlaying); }
+    const playingNow = !finished && isPlaying;
+    if (playingNow !== lastPlayingState) { lastPlayingState = playingNow; setPlayIcon(playingNow); }
     if (pendingSeek && youtube?.getPlayerState) {
       seekTo(pendingSeek);
       pendingSeek = 0;
@@ -2949,10 +3004,13 @@ for (const [id, label, icon] of [
   ["netflixButton", "Netflix", "netflix"],
   ["openFile", "Open file", "folder"], ["libraryButton", "Library", "library"],
   ["wordsButton", "Words", "words"], ["settingsButton", "Settings", "settings"],
+  ["findSubtitle", "Find in subtitles", "search"],
   ["fullscreen", "Video fullscreen", "fullscreen"], ["closeLookup", "Close lookup", "close"],
   ["closePanel", "Close panel", "close"], ["speak", "Pronounce", "sound"],
   ["refreshDiscovery", "Refresh", "refresh"],
 ]) decorateButton($(id), label, icon);
+$("findSubtitle").title = "Find in subtitles · /";
+$("findSubtitle").setAttribute("aria-keyshortcuts", "/");
 decorateButton($("search").querySelector("button"), "Search", "search");
 
 const divider = $("studyDivider");

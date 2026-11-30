@@ -42,7 +42,7 @@ Hover to pause playback and see readings, dictionary senses and available pitch 
 | **Netflix** | Uses Netflix’s original subtitles and follows the selected track. Interactive lookup, subtitle seek and transparent fullscreen captions work with compatible playback. [Netflix compatibility](docs/MACOS.md#netflix-original-subtitles) |
 | **Local video and audio** | Reads compatible embedded Japanese captions or generates them from accessible audio. Cached captions and the installed dictionary work offline. [Supported media](docs/MACOS.md#local-video-and-japanese-audiobooks) |
 
-Use keyboard or trackpad controls to jump by subtitle, replay a line, and change playback speed. In video fullscreen, interactive Japanese text stays on the video and controls fade when idle. Hover can pause playback and resume it when you leave the lookup. [Mac controls](docs/MACOS.md#study-settings-and-mac-controls)
+Use keyboard or trackpad controls to jump by subtitle, replay a line, and change playback speed. In builds with **Find in subtitles**, use the magnifier beside **Watch & read** or press `/` to search the available transcript and jump to a match. In video fullscreen, interactive Japanese text stays on the video and controls fade when idle. Hover can pause playback and resume it when you leave the lookup. [Mac controls](docs/MACOS.md#study-settings-and-mac-controls)
 
 ### Bring your audiobooks and videos
 

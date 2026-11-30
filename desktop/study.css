@@ -191,6 +191,28 @@ main {
 .studyHead strong {
   font-size: 18px;
 }
+#findSubtitle {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+.subtitleSearchResults {
+  display: grid;
+  gap: 8px;
+}
+.subtitleSearchResults button {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.subtitleSearchResults .hint {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
 .studyHead small {
   color: #9aafa0;
 }
