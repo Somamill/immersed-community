@@ -1,3 +1,11 @@
+# immersed-community
+
+Immersed. community edition for studying Japanese on Mac with video, audio, subtitle lookup and vocabulary tools.
+
+[Mac downloads](https://github.com/Somamill/immersed-community/releases) · [Support](SUPPORT.md)
+
+**Documentation:** English · [日本語](OVERVIEW.ja.md) · [Deutsch](OVERVIEW.de.md)
+
 <p align="center"><img src="assets/icon.png" width="72" alt="Immersed app icon" /></p>
 <h1 align="center">Immersed.</h1>
 <p align="center"><strong>Learn Japanese from what you want to watch.</strong><br />A free, open-source Japanese immersion player. Full Mac edition and Windows/Linux previews.</p>
