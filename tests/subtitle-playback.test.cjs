@@ -38,3 +38,20 @@ test('reading hold survives a short gap without covering the next line or a hard
   assert.equal(readableIndex(lines, 4.01), -1);
   assert.equal(readableIndex([{ start: 0, end: 1, text: '明示的に消す', hardEnd: true }], 1.01), -1);
 });
+
+test('indexed playback preserves overlap priority, explicit clears and live appends', () => {
+  const { activeIndex } = require('../desktop/subtitle-playback.js');
+  const lines = [
+    { start: 0, end: 10, text: '長い字幕' },
+    { start: 1, end: 2, text: '重なる字幕' },
+    { start: 12, end: 13, text: '次の字幕', hardEnd: true },
+  ];
+  assert.equal(activeIndex(lines, 1.5), 1);
+  assert.equal(activeIndex(lines, 3), 0);
+  assert.equal(activeIndex(lines, 11), -1);
+  assert.equal(readableIndex(lines, 13.01), -1);
+  lines.push({ start: 8, end: 9, text: '追加された字幕' });
+  lines.sort((a, b) => a.start - b.start);
+  assert.equal(activeIndex(lines, 8.5), 2);
+  assert.equal(activeIndex([lines[2], lines[0]], 8.5), 1);
+});

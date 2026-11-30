@@ -11,3 +11,5 @@ Use Node 24+ with both npm installs, the project’s targeted Node/Python and Ch
 The public landing page is `README.md`. Its Mac gallery uses scoped captures of the current public build, with an original sample file and public results. See `docs/SCREENSHOTS.md` for provenance and update guidance.
 
 The Windows and Linux x64 preview archives use the same desktop Node service and renderer in the isolated Chromium window under `desktop/portable/`. They use system media tools and CPU speech recognition. Provider and MLX features specific to macOS remain in the native build. See `docs/WINDOWS-LINUX.md`.
+
+Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The renderer offers Find in subtitles on the current available transcript. A short server-side listing cache lets Discover reuse the same provider query while keeping local filters and language checks separate.

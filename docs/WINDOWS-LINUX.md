@@ -18,4 +18,6 @@ Install [FFmpeg and ffprobe](https://ffmpeg.org/download.html) to import media. 
 
 The previews use the same Discover, compatible YouTube embeds, local player, chapter support, dictionary and Words screens. Caption generation uses CPU Whisper on x64. Netflix integration, video-frame caption reading, and the MLX context model are features of the Mac release. Updates are downloaded manually from GitHub. Existing data stays in the platform's Immersed user-data folder when you replace the extracted app.
 
+The shared study interface supports searching available subtitles in builds with **Find in subtitles**. Press `/` in the study view and pick a result to seek to it.
+
 Downloaded media, subtitles, dictionaries and learning data are kept on your computer. Provider restrictions still apply to online video.

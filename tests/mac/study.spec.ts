@@ -1116,3 +1116,43 @@ test("Subscriptions offers one browser action when no client is configured", asy
   await expect(panel.getByRole("button")).toHaveCount(0);
   await expect(panel.locator("input")).toHaveCount(0);
 });
+
+test("find in subtitles works from the study pane and skips to the selected Japanese line", async ({ page }) => {
+  await page.route("**/api/immersion/analyze?**", route => route.fulfill({ json: { tokens: [] } }));
+  await page.route("**/api/immersion/reflow?**", route => route.fulfill({ json: { cues: [] } }));
+  await page.goto("/");
+  const find = page.getByRole("button", { name: "Find in subtitles" });
+  await expect(find).toBeDisabled();
+  await page.evaluate(() => window.eval(`
+    source = { type: 'youtube', id: 'aaaaaaaaaaa' };
+    window.__time = .2;
+    window.__state = 1;
+    youtube = {
+      getCurrentTime: () => window.__time,
+      getPlayerState: () => window.__state,
+      pauseVideo: () => { window.__state = 2; },
+      seekTo: time => { window.__time = time; }
+    };
+    cues = [
+      { start: 0, end: 2, text: '最初の字幕' },
+      { start: 65, end: 68, text: '図書 館で会いましょう。' }
+    ];
+    renderCue();
+  `));
+  await expect(find).toBeEnabled();
+  await find.focus();
+  await page.keyboard.press("/");
+  const dialog = page.getByRole("dialog");
+  const query = dialog.getByRole("searchbox", { name: "Search available subtitles" });
+  await expect(query).toBeFocused();
+  await query.fill("見つからない");
+  await expect(dialog.getByRole("status")).toHaveText("No matching subtitles");
+  await query.fill("図書館");
+  await expect(dialog.getByRole("status")).toHaveText("1 match");
+  await expect(dialog.getByRole("button", { name: /1:05.*図書/ })).toBeVisible();
+  await query.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#subtitles")).toHaveText("図書 館で会いましょう。");
+  expect(await page.evaluate(() => window.eval("window.__time"))).toBeCloseTo(65.015);
+  expect(await page.evaluate(() => window.eval("window.__state"))).toBe(2);
+});
