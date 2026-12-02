@@ -24,3 +24,80 @@ test('balanced captions migrate to blocks while accurate uses local speech and c
  const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.equal(calls.length,1);assert.equal(calls[0].context,'詩人・山田太郎。 読書倶楽部');
  await request('bbbbbbbbbbb','accurate','POST');const creator=await until(async()=>{const d=await request('bbbbbbbbbbb','accurate');return d.status==='ready'&&d;});assert.equal(creator.source,'human');assert.equal(creator.cues.length,1);assert.equal(fs.readFileSync(log,'utf8').trim().split('\n').length,1);
 });
+
+test('YouTube verification and rate limits stop the audio fallback and preserve usable captions', { timeout: 15000 }, async t => {
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'immersed-youtube-access-'));
+ const log = path.join(dir, 'calls');
+ const tool = path.join(dir, 'yt-dlp');
+ fs.writeFileSync(tool, `#!/usr/bin/env node
+ const fs = require('node:fs');
+ const args = process.argv.slice(2);
+ const id = args.at(-1).split('=').at(-1);
+ const captions = args.includes('--write-subs');
+ fs.appendFileSync(process.env.CALLS, JSON.stringify({ id, captions }) + '\\n');
+ if (id !== 'bbbbbbbbbbb') console.error('WARNING: HTTP Error 429: Too Many Requests');
+ console.error('ERROR: Sign in to confirm you’re not a bot. ' + 'cookie documentation '.repeat(30));
+ if (id === 'ccccccccccc' && captions) {
+   const output = args[args.indexOf('-o') + 1];
+   fs.writeFileSync(output.replace('%(ext)s', 'info.json'), JSON.stringify({ subtitles: { ja: [] } }));
+   fs.writeFileSync(output.replace('%(ext)s', 'ja.json3'), JSON.stringify({ events: [{tStartMs: 0, dDurationMs: 1500, segs: [{utf8: '日本語です'}]}] }));
+ }
+ process.exitCode = captions && id !== 'bbbbbbbbbbb' ? 0 : 1;
+ `, {mode: 0o755});
+ const child = spawn(process.execPath, ['-e', `
+   const { server } = require('./desktop/server.cjs');
+   server.listen(0, '127.0.0.1', () => console.log('PORT:' + server.address().port));
+ `], {
+   cwd: path.join(__dirname, '..'),
+   env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH,
+     IMMERSED_APP_HOME: '', IMMERSED_DATA_ROOT: dir, CALLS: log },
+   stdio: ['ignore', 'pipe', 'inherit'],
+ });
+ t.after(async () => {
+   if (child.exitCode === null && child.signalCode === null) {
+     child.kill();
+     await new Promise(resolve => child.once('exit', resolve));
+   }
+   fs.rmSync(dir, { recursive: true, force: true });
+ });
+ // Use the child service's listening port without a fixed port or real provider call.
+ let stdout = '';
+ child.stdout.on('data', data => { stdout += data; });
+ const until = async check => {
+   for (let attempt = 0; attempt < 200; attempt++) {
+     const result = await check();
+     if (result) return result;
+     await new Promise(resolve => setTimeout(resolve, 25));
+   }
+   assert.fail('Timed out waiting for the fixture service');
+ };
+ const port = await until(() => /PORT:(\d+)/.exec(stdout)?.[1]);
+ const base = 'http://127.0.0.1:' + port + '/api/desktop/';
+ const request = (route, id, method = 'GET') => fetch(base + route + '?videoId=' + id, {
+   method, headers: { 'X-Immersed-Request': '1' },
+ });
+ for (const [id, code] of [['aaaaaaaaaaa', 'youtube_rate_limited'], ['bbbbbbbbbbb', 'youtube_verification_required']]) {
+   await request('transcribe', id, 'POST');
+   const denied = await until(async () => {
+     const value = await (await request('transcribe', id)).json();
+     return value.status === 'unavailable' && value;
+   });
+   assert.equal(denied.code, code);
+   assert.match(denied.message, /^YouTube .*open a local media file\.$/);
+   assert.ok(denied.retryAt > Date.now());
+   const retried = await (await request('transcribe', id, 'POST')).json();
+   assert.equal(retried.retryAt, denied.retryAt);
+ }
+ await request('transcribe', 'ccccccccccc', 'POST');
+ const result = await until(async () => {
+   const value = await (await request('transcribe', 'ccccccccccc')).json();
+   return value.status === 'ready' && value;
+ });
+ assert.equal(result.source, 'human');
+ assert.equal(result.cues[0].text, '日本語です');
+ const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+ assert.deepEqual(calls, ['aaaaaaaaaaa','bbbbbbbbbbb','ccccccccccc'].map(id => ({ id, captions: true })));
+ const info = await request('video-info', 'aaaaaaaaaaa');
+ assert.equal(info.status, 429);
+ assert.equal((await info.json()).code, 'youtube_rate_limited');
+});
