@@ -33,8 +33,13 @@ final class FocusProbeWindow: NSWindow {
   let focus=delegate.netflixFocus!
   for size in [NSSize(width:800,height:600),NSSize(width:1320,height:860),NSSize(width:1850,height:1000)] {
    delegate.window.setContentSize(size);focus.layoutSubtreeIfNeeded()
+   focus.expanded=false;focus.layoutSubtreeIfNeeded()
+   let captionBottom=delegate.web.frame.minY
+   precondition(abs(delegate.web.frame.height-190)<1,"The closed lookup should keep the subtitle-only surface")
    focus.expanded=true;focus.layoutSubtreeIfNeeded()
    precondition(delegate.web.frame.minX>=0 && delegate.web.frame.maxX<=focus.bounds.width)
+   precondition(delegate.web.frame.height>=440 && abs(delegate.web.frame.minY-captionBottom)<1,
+                "The lookup surface must grow upward while leaving the subtitle in place")
   }
   precondition(focus.subviews.compactMap{$0 as? NSButton}.count==1,"Only the exit button belongs above Netflix")
   precondition(!focus.subviews.contains{$0 is NSStackView},"No duplicate playback buttons in fullscreen")

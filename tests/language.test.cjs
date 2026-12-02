@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { analyze, lookup, search } = require('../server/language.cjs');
+const { analyze, contextPhrases, lookup, search } = require('../server/language.cjs');
 test('unlisted honorific nouns resolve to dictionary bases without stripping ordinary words',async()=>{
   for(const [surface,base,meaning] of [['お便り','便り',/letter|correspondence/],['お考え','考え',/thought|opinion/],['御手紙','手紙',/letter/]]){
     const tokens=await analyze(surface+'について話す。');
@@ -318,4 +318,14 @@ test('attested short suru expressions preserve the source and normalize the dict
   const tokens=await analyze(text);assert.equal(tokens.length,1);assert.equal(tokens[0].text,text);assert.equal(tokens[0].lemma,'無に帰する');
   assert.ok((await lookup(text)).some(e=>e.senses.some(s=>s.english_definitions.includes('to come to nothing'))));
  }
+});
+
+test('colloquial 即 expressions are available from either part of the subtitle', async () => {
+ const text = '即バレ\u00a0即アウト';
+ for (const [start, end, form] of [[0,1,'即バレ'], [1,3,'即バレ'], [4,5,'即アウト'], [5,8,'即アウト']]) {
+  const [phrase] = await contextPhrases(text, start, end);
+  assert.equal(phrase.form, form);
+  assert.ok(phrase.definitions[0]);
+ }
+ assert.ok(!(await contextPhrases('即アウトレット', 1, 4)).some(phrase => phrase.form === '即アウト'));
 });

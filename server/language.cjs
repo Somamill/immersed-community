@@ -371,9 +371,20 @@ async function homophones(word, reading) {
   }
   return found.sort((a, b) => Number(b.common) - Number(a.common)).filter((c, i, all) => all.findIndex(other => other.form === c.form) === i).slice(0, 8);
 }
+const spokenPhraseGlosses = {
+  即バレ: 'gets found out right away',
+  即アウト: 'game over right away; immediately out or disqualified',
+};
+
 // Exact dictionary-attested expressions around a selected span, including
 // ambiguous te-form stems (通っ may be 通る, 通う, or 通つ). Never alter captions.
 async function contextPhrases(sentence, start, end) {
+  // Keep colloquial glosses separate from dictionary entries and vocabulary state.
+  for (const match of sentence.matchAll(/即(?:バレ|アウト)(?!\p{Script=Katakana}|ー)/gu)) {
+    if (match.index <= start && match.index + match[0].length >= end) {
+      return [{ form: match[0], definitions: [spokenPhraseGlosses[match[0]]] }];
+    }
+  }
   const { index, tags, tokenizer, spoken } = await initialize();
   const raw = tokenizer.tokenize(sentence);
   let offset = 0;

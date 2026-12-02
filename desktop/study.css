@@ -1135,7 +1135,6 @@ body.netflixMode { min-width: 0; }
 .netflixFocus .studyCard { border: 0; border-radius: 0; min-height: 100dvh; height: 100dvh; background: transparent; }
 .netflixFocus .subtitles { min-height: 0; flex: 1; padding: 12px 22px; }
 .netflixFocus .line { font-size: clamp(24px, 3vw, 34px); line-height: 1.7; }
-.netflixFocus.lookupOpen .subtitles { justify-content: flex-start; padding-top: 16px; }
 
 #netflixRecovery { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
 #netflixRecovery[hidden] { display: none; }
@@ -1180,6 +1179,9 @@ html.netflixFocus, body.netflixFocus { background: transparent !important; }
 .netflixFocus .word { background: transparent; color: inherit; }
 .netflixFocus .word:hover { background: #0005; }
 .netflixFocus .lookup { text-shadow: none; }
+.netflixFocus .lookup.compactLookup { overflow-y: auto; }
+.netflixFocus .compactLookup .lookupBody { flex: 0 0 auto; overflow: visible; }
+.netflixFocus .compactLookup .wordStates button { flex-direction: row; justify-content: center; }
 
 /* Everyday Netflix mode contains the reading surface, not a diagnostics panel. */
 .netflixMode #netflixOptions, .netflixMode .studyHead { display: none; }
@@ -1193,7 +1195,7 @@ html.netflixFocus, body.netflixFocus { background: transparent !important; }
 html.netflixFocus, body.netflixFocus { overflow: hidden; }
 /* Growing the native lookup viewport must not move the hovered subtitle. */
 .netflixFocus .studyCard { position: relative; }
-.netflixFocus .subtitles, .netflixFocus.lookupOpen .subtitles { position: absolute; left: 0; right: 0; bottom: 0; height: 190px; padding: 8px 16px; justify-content: center; }
+.netflixFocus .subtitles { position: absolute; left: 0; right: 0; bottom: 0; height: 190px; padding: 8px 16px; justify-content: center; }
 
 /* A quiet reading pane keeps the film dominant; text stays full contrast. */
 html[data-dot-theme] body.netflixMode:not(.netflixFocus) { background: var(--netflix-pane); }

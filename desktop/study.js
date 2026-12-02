@@ -357,7 +357,7 @@ function stopMedia() {
   pause();
   if (netflix) {
     window.webkit?.messageHandlers?.immersed?.postMessage({ action: "closeNetflix" });
-    netflix = null; $("netflixBack").hidden = true; document.body.classList.remove("netflixError"); document.documentElement.classList.remove("netflixFocus"); document.body.classList.remove("netflixMode", "netflixFocus", "lookupOpen"); $("netflixOptions").hidden = true;
+    netflix = null; $("netflixBack").hidden = true; document.body.classList.remove("netflixError"); document.documentElement.classList.remove("netflixFocus"); document.body.classList.remove("netflixMode", "netflixFocus"); $("netflixOptions").hidden = true;
   }
   if (localMedia) {
     for (const event of [
@@ -521,9 +521,12 @@ $("netflixSubtitles").onclick = () => netflixCommand("subtitles");
 window.immersedNetflixFullscreen = enabled => {
   document.body.classList.toggle("netflixFocus", Boolean(enabled));
   document.documentElement.classList.toggle("netflixFocus", Boolean(enabled));
-  if (!enabled) document.body.classList.remove("lookupOpen");
+  if (enabled && selected) setNetflixLookupExpanded(true);
   requestAnimationFrame(positionLookup);
 };
+function setNetflixLookupExpanded(open) {
+  window.webkit?.messageHandlers?.immersed?.postMessage({ action: "netflixLookup", open });
+}
 function loadYouTubeAPI() {
   if (window.YT?.Player) return Promise.resolve();
   if (youtubeReady) return youtubeReady;
@@ -1101,19 +1104,24 @@ function positionLookup() {
   const rightEdge = Math.min(right, panel?.right ?? right) - 12;
   const topEdge = y + 12, bottomEdge = bottom - 12;
   const width = Math.max(1, Math.min(440, rightEdge - leftEdge));
-  const fullscreen = document.fullscreenElement || document.body.classList.contains("netflixFocus");
+  const netflixFocus = document.body.classList.contains("netflixFocus");
+  const fullscreen = document.fullscreenElement || netflixFocus;
   const anchor = lookupAnchor?.isConnected ? lookupAnchor : selected?.start != null ? $("subtitles") : null;
   const rect = anchor?.getBoundingClientRect();
-  const above = rect ? rect.top - topEdge - 8 : 0;
-  const below = rect ? bottomEdge - rect.bottom - 8 : 0;
-  const placeAbove = fullscreen ? above >= 240 || above > below : below < 260 && above > below;
+  // In Netflix focus the entire cue must stay clear, including other wrapped lines.
+  const cue = (netflixFocus && $("subtitles").querySelector(".line")?.getBoundingClientRect()) || rect;
+  const above = cue ? cue.top - topEdge - 8 : 0;
+  const below = cue ? bottomEdge - cue.bottom - 8 : 0;
+  const placeAbove = netflixFocus ? above > 0 : fullscreen ? above >= 240 || above > below : below < 260 && above > below;
   const room = placeAbove ? above : below;
-  const maxHeight = Math.max(1, Math.min(480, bottomEdge - topEdge, room >= 120 ? room : Infinity));
+  const available = room >= (netflixFocus ? 1 : 120) ? room : Infinity;
+  const maxHeight = Math.max(1, Math.min(480, bottomEdge - topEdge, available));
+  card.classList.toggle("compactLookup", netflixFocus && maxHeight < 300);
   card.style.width = width + "px";
   card.style.maxHeight = maxHeight + "px";
   const height = card.getBoundingClientRect().height;
   const left = rect ? rect.left - 12 : (leftEdge + rightEdge - width) / 2;
-  const top = rect ? placeAbove ? rect.top - height - 8 : rect.bottom + 8 : (topEdge + bottomEdge - height) / 2;
+  const top = cue ? placeAbove ? cue.top - height - 8 : cue.bottom + 8 : (topEdge + bottomEdge - height) / 2;
   card.style.left = Math.max(leftEdge, Math.min(rightEdge - width, left)) + "px";
   card.style.top = Math.max(topEdge, Math.min(bottomEdge - height, top)) + "px";
 }
@@ -1142,10 +1150,7 @@ function closeLookup(resume = true) {
   $("lookup").classList.remove("show");
   selected = null;
   lookupRevision++;
-  if (netflix && document.body.classList.contains("netflixFocus")) {
-    document.body.classList.remove("lookupOpen");
-    window.webkit?.messageHandlers?.immersed?.postMessage({ action: "netflixLookup", open: false });
-  }
+  if (netflix && document.body.classList.contains("netflixFocus")) setNetflixLookupExpanded(false);
   lookupCue = null;
   lookupAnchor = null;
   lookupPinned = false;
@@ -1205,10 +1210,7 @@ async function openLookup(token, pinned = false, anchor = null) {
   $("phraseMeaning").hidden = true;
   $("learningFeedback").hidden = true;
   lookupCue = renderedCue || cues[cueIndex];
-  if (netflix && document.body.classList.contains("netflixFocus")) {
-    document.body.classList.add("lookupOpen");
-    window.webkit?.messageHandlers?.immersed?.postMessage({ action: "netflixLookup", open: true });
-  }
+  if (netflix && document.body.classList.contains("netflixFocus")) setNetflixLookupExpanded(true);
   decorateButton($("saveWord"), "Save word", "save");
   lookupEntries = [];
   lookupMeaning = "";
@@ -1216,6 +1218,8 @@ async function openLookup(token, pinned = false, anchor = null) {
   $("phraseMeaning").hidden = true;
   $("phraseMeaning").replaceChildren();
   $("lookup").classList.add("show");
+  $("lookup").scrollTop = 0;
+  $("lookup").querySelector(".lookupBody").scrollTop = 0;
   positionLookup();
   updateWordNavigation();
   $("lookupWord").textContent = token.text;
