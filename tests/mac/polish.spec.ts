@@ -47,6 +47,65 @@ test('embedded player keys and rewind buttons route to subtitle blocks instead o
   expect(await page.evaluate(()=>(window as any).__jumps.length)).toBe(4);
 });
 
+test('YouTube native fullscreen keeps Immersed captions and suppresses only the embedded caption layer', async ({page}) => {
+  const embed = 'https://www.youtube.com/embed/A2Bdg3cFdPY';
+  await page.route(embed, route => route.fulfill({contentType:'text/html', body:`
+    <div id="picture">Video frame text</div>
+    <div class="ytp-caption-window-container" style="display:block">YouTube caption</div>
+    <button id="playerControl">Play</button>`}));
+  await page.goto('/');
+  await page.evaluate(frameURL => (window as any).eval(`(async () => {
+    window.fullscreenRequests = [];
+    window.webkit = { messageHandlers: { immersed: { postMessage(message) {
+      if (message.action === 'youtubeFullscreen') fullscreenRequests.push(message.enabled);
+    } } } };
+    const frame = document.createElement('iframe');
+    frame.id = 'player'; frame.src = ${JSON.stringify(frameURL)};
+    document.getElementById('video').replaceChildren(frame);
+    window.addEventListener('message', event => {
+      if (event.source === frame.contentWindow && event.data?.type === 'mock-native-shortcut') {
+        window.immersedYouTubeFullscreenShortcut(event.data.exitFullscreen);
+      }
+    });
+    source = {type:'youtube', id:'A2Bdg3cFdPY'};
+    youtube = {getIframe:()=>frame, getCurrentTime:()=>1, getPlayerState:()=>2};
+    cues = [{start:0,end:4,text:'一番最後まで分析できなかった。'}];
+    await renderCue();
+  })()`), embed);
+  const frame = page.frameLocator('#player');
+  await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
+  const embedded = page.frames().find(child => child.url() === embed)!;
+  await embedded.evaluate(() => {
+    (window as any).webkit = {messageHandlers:{immersedPlayer:{postMessage: payload => {
+      window.parent.postMessage({type:'mock-native-shortcut', ...payload}, 'http://127.0.0.1:4777');
+    }}}};
+  });
+  await embedded.addScriptTag({content:fs.readFileSync('desktop/player-bridge.js','utf8')});
+  await page.getByRole('button', {name:'Video fullscreen',exact:true}).click();
+  await expect(page.locator('#video')).toHaveClass(/nativeYouTubeFullscreen/);
+  await expect(page.locator('#fullscreenStudy #subtitles').getByRole('button', {name:'Look up 分析',exact:true})).toBeVisible();
+  const playerBounds = await page.locator('#video').boundingBox();
+  expect(playerBounds?.width).toBe(page.viewportSize()?.width);
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await expect(frame.locator('#picture')).toBeVisible();
+  await expect(frame.locator('#playerControl')).toBeVisible();
+  // YouTube can replace the caption container during playback.
+  await frame.locator('.ytp-caption-window-container').evaluate(node => {
+    const replacement = node.cloneNode(true) as HTMLElement;
+    replacement.style.setProperty('display', 'block');
+    node.replaceWith(replacement);
+  });
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await page.getByRole('button', {name:'Exit video fullscreen',exact:true}).click();
+  await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
+  await expect(page.locator('#fullscreenStudy')).toHaveCount(0);
+  await frame.locator('#playerControl').press('f');
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await frame.locator('#playerControl').press('Escape');
+  await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fullscreenRequests)).toEqual([true,false,true,false]);
+});
+
 test('YouTube reading stays centered during a paused delayed seek and its panes resize persistently',async({page})=>{
  await page.goto('/');
  await page.evaluate(()=>(window as any).eval(`youtube={getCurrentTime:()=>10,getPlayerState:()=>2,seekTo:()=>{}};source={type:'youtube',id:'5C3hh2fO4mE'};cues=[{start:0,end:1,text:'最初の文。'},{start:30,end:35,text:'次の字幕です。'}];seekTo(30.015);cueSeek.until=0;renderCue();`));

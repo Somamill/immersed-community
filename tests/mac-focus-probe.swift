@@ -1,8 +1,12 @@
+final class FocusProbeWindow: NSWindow {
+ var fullscreenToggles = 0
+ override func toggleFullScreen(_ sender: Any?) { fullscreenToggles += 1 }
+}
 @MainActor final class FocusProbe: NSObject, WKNavigationDelegate {
  let delegate = AppDelegate()
  func start() {
   delegate.web=WKWebView(frame:NSRect(x:0,y:0,width:1320,height:860))
-  delegate.window=NSWindow(contentRect:delegate.web.frame,styleMask:[.titled,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
+  delegate.window=FocusProbeWindow(contentRect:delegate.web.frame,styleMask:[.titled,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
   let surface=NSView(frame:delegate.web.frame);surface.addSubview(delegate.web);delegate.window.contentView=surface
   delegate.showStartupAnimation();surface.layoutSubtreeIfNeeded()
   precondition(delegate.loading.superview===surface,"Startup must sit above WebKit, not inside it")
@@ -16,6 +20,14 @@
   delegate.web.loadHTMLString("<script>window.calls=[];window.immersedPlayback=(a,v)=>calls.push([a,v??null]);</script>",baseURL:URL(string:"http://localhost:4799"))
  }
  func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) {
+  let window = delegate.window as! FocusProbeWindow
+  delegate.setYouTubeFullscreen(true)
+  delegate.setYouTubeFullscreen(true)
+  precondition(delegate.youtubeStudyFullscreen && window.fullscreenToggles == 1)
+  delegate.setYouTubeFullscreen(false)
+  delegate.windowDidEnterFullScreen(Notification(name: NSWindow.didEnterFullScreenNotification))
+  precondition(!delegate.youtubeStudyFullscreen && window.fullscreenToggles == 2,
+               "An exit during YouTube fullscreen entry must close the app-owned fullscreen window")
   delegate.netflixView=WKWebView(frame:delegate.web.frame)
   delegate.enterNetflixFullscreen()
   let focus=delegate.netflixFocus!

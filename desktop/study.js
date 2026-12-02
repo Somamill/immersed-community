@@ -386,6 +386,7 @@ function stopMedia() {
   coverageTokens = [];
   $("understanding").hidden = true;
   $("download").hidden = true;
+  if (nativeYouTubeFullscreen) exitVideoFullscreen();
   restoreFullscreenStudy();
   if (document.fullscreenElement) void document.exitFullscreen();
   $("video").replaceChildren();
@@ -605,6 +606,7 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
         },
         onReady: () => {
           youtube.setPlaybackRate(Number(extras.playbackRate || 1));
+          syncYouTubeCaptions();
           void beginTranscript();
         },
         onError: (e) =>
@@ -2245,7 +2247,7 @@ function showWatch() {
 }
 function showDiscovery(query = discoveryQuery) {
   speechProgress();
-  if (document.fullscreenElement) void document.exitFullscreen();
+  if (nativeYouTubeFullscreen || document.fullscreenElement) exitVideoFullscreen();
   closePanel();
   closeLookup();
   pause();
@@ -2688,7 +2690,11 @@ if (ImmersedNetflix.netflixURL(value)) { $("query").value = ""; openNetflix(valu
 };
 async function toggleFullscreen() {
 if (netflix) { window.webkit?.messageHandlers?.immersed?.postMessage({ action: "netflixFullscreen" }); return; }
-  if (document.fullscreenElement) await document.exitFullscreen();
+  if (nativeYouTubeFullscreen || document.fullscreenElement) exitVideoFullscreen();
+  else if (source?.type === "youtube" && youtube && window.webkit?.messageHandlers?.immersed) {
+    window.immersedYouTubeFullscreen(true);
+    window.webkit.messageHandlers.immersed.postMessage({ action: "youtubeFullscreen", enabled: true });
+  }
   else {
     const video = $("video");
     video.tabIndex = -1;
@@ -2696,10 +2702,37 @@ if (netflix) { window.webkit?.messageHandlers?.immersed?.postMessage({ action: "
     video.focus();
   }
 }
+let nativeYouTubeFullscreen = false;
+function syncYouTubeCaptions() {
+  const frame = youtube?.getIframe?.();
+  if (!frame?.src) return;
+  const origin = new URL(frame.src).origin;
+  if (origin !== "https://www.youtube.com" && origin !== "https://www.youtube-nocookie.com") return;
+  frame.contentWindow?.postMessage({ type: "immersed-study-fullscreen", active:
+    nativeYouTubeFullscreen || document.fullscreenElement === $("video") }, origin);
+}
+function exitVideoFullscreen() {
+  if (nativeYouTubeFullscreen) {
+    window.immersedYouTubeFullscreen(false);
+    window.webkit.messageHandlers.immersed.postMessage({ action: "youtubeFullscreen", enabled: false });
+    $("fullscreen").focus();
+  } else if (document.fullscreenElement) void document.exitFullscreen();
+}
+window.immersedYouTubeFullscreen = enabled => {
+  nativeYouTubeFullscreen = Boolean(enabled && source?.type === "youtube");
+  $("video").classList.toggle("nativeYouTubeFullscreen", nativeYouTubeFullscreen);
+  updateFullscreenStudy();
+};
+window.immersedYouTubeFullscreenShortcut = exit => {
+  if (source?.type !== "youtube" || !$("discovery").hidden) return;
+  if (exit && selected) closeLookup();
+  else if (exit) { if (nativeYouTubeFullscreen) exitVideoFullscreen(); }
+  else void toggleFullscreen().catch(error => status(error.message, true));
+};
 const fullscreenHomes = new Map();
 let fullscreenControlsTimer;
 function revealFullscreenControls() {
-  if (document.fullscreenElement !== $("video")) return;
+  if (!nativeYouTubeFullscreen && document.fullscreenElement !== $("video")) return;
   $("video").classList.add("controlsVisible");
   for (const id of ["controls", "speechProgress", "exitVideoFullscreen"]) $(id)?.classList.remove("fullscreenChromeHidden");
   clearTimeout(fullscreenControlsTimer);
@@ -2724,8 +2757,10 @@ function restoreFullscreenStudy() {
   clearTimeout(fullscreenControlsTimer); $("video").classList.remove("controlsVisible", "fullscreenActive", "youtubeFullscreen");
   for (const id of ["controls", "speechProgress", "exitVideoFullscreen"]) $(id)?.classList.remove("fullscreenChromeHidden");
 }
-document.addEventListener("fullscreenchange", () => {
-  if (document.fullscreenElement === $("video")) {
+function updateFullscreenStudy() {
+  const active = nativeYouTubeFullscreen || document.fullscreenElement === $("video");
+  syncYouTubeCaptions();
+  if (active && !fullscreenHomes.size) {
     $("video").classList.add("fullscreenActive");
     $("video").classList.toggle("youtubeFullscreen", source?.type === "youtube");
     const overlay = el("div", null, "fullscreenStudy");
@@ -2744,13 +2779,14 @@ document.addEventListener("fullscreenchange", () => {
     exit.id = "exitVideoFullscreen";
     exit.setAttribute("aria-label", "Exit video fullscreen");
     exit.title = "Exit fullscreen · Escape";
-    exit.onclick = () => void document.exitFullscreen();
+    exit.onclick = exitVideoFullscreen;
     $("video").append(exit);
     exit.focus();
     revealFullscreenControls();
-  } else restoreFullscreenStudy();
+  } else if (!active) restoreFullscreenStudy();
   requestAnimationFrame(() => requestAnimationFrame(positionLookup));
-});
+}
+document.addEventListener("fullscreenchange", updateFullscreenStudy);
 $("fullscreen").onclick = () =>
   void toggleFullscreen().catch((e) => status(e.message, true));
 $("play").onclick = () => {
@@ -2921,9 +2957,9 @@ document.addEventListener("keydown", (e) => {
     if (!$("speedMenu").hidden) { closeSpeedMenu(); $("speed").focus(); return; }
     if (selected) { closeLookup(); return; }
     if (netflix && document.body.classList.contains("netflixFocus")) { e.preventDefault(); toggleFullscreen(); return; }
-    if (document.fullscreenElement) {
+    if (nativeYouTubeFullscreen || document.fullscreenElement) {
       e.preventDefault();
-      void document.exitFullscreen();
+      exitVideoFullscreen();
       return;
     }
     closeLookup();
