@@ -110,6 +110,8 @@ Video-supplied Japanese captions are preferred when available. Otherwise the app
 
 The study screen automatically prepares subtitles around the playhead. Speech output remains an estimate, and agreement between models does not prove accuracy. The supplied example “どんどんなさっているんですよね” was reproduced closely by both models with surrounding audio; it should not be replaced simply because it looks unusual out of context.
 
+When YouTube rate-limits or requires verification for a subtitle request, Immersed explains the restriction and waits at least one minute before accepting another subtitle preparation request for that video and quality setting. The same restriction stops the local speech fallback from immediately requesting the video's audio. If a usable Japanese caption file was already received, the app can still use it. You can also open an authorized local media file and prepare subtitles on-device.
+
 A 35-second natural-speech excerpt from the reported video took 10.30 seconds in fast mode and 13.57 seconds in accuracy mode on an M1 Pro with 16 GB memory, after model downloads. These measurements include worker startup and exclude network/download time. They are a short smoke benchmark, not a guarantee for every file or every M1 configuration.
 
 Private, restricted, region-blocked, DRM-protected, unavailable or embedding-disabled videos can remain inaccessible. No implementation can promise support or perfect transcription for every YouTube video. See [validation details](MACOS-VALIDATION.md).
