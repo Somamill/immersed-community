@@ -685,6 +685,7 @@ dialog::backdrop {
 }
 .dictionarySense p {
   margin-top: 3px;
+  white-space: pre-line;
 }
 .dictionaryEntry details {
   margin: 8px 0;

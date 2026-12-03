@@ -987,8 +987,20 @@ function bindJapanesePunctuation(line) {
   }
 }
 const captionGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+document.addEventListener("copy", event => {
+  const selection = window.getSelection();
+  if (!event.clipboardData || !selection || selection.isCollapsed || !selection.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  if (!$("subtitles").contains(range.commonAncestorContainer)) return;
+  const content = range.cloneContents();
+  const annotations = content.querySelectorAll("rt, rp");
+  if (!annotations.length) return;
+  annotations.forEach(annotation => annotation.remove());
+  event.clipboardData.setData("text/plain", content.textContent);
+  event.preventDefault();
+});
 async function renderCue(t = currentTime()) {
-  if (selected && lookupAnchor && lookupCue && (t < lookupCue.start - .5 || t > lookupCue.end + .5)) closeLookup();
+  if (netflix && selected && lookupAnchor && lookupCue && (t < lookupCue.start - .5 || t > lookupCue.end + .5)) closeLookup();
   const find = $("findSubtitle");
   const canFind = !!source && cues.length > 0;
   if (find.disabled === canFind) find.disabled = !canFind;
@@ -1000,7 +1012,7 @@ async function renderCue(t = currentTime()) {
     return;
   }
   let i = cueIndex >= 0 && cues[cueIndex]?.start <= t && t < cues[cueIndex]?.end && (!cues[cueIndex + 1] || cues[cueIndex + 1].start > t) ? cueIndex : ImmersedSubtitlePlayback.activeIndex(cues, t);
-  if (i < 0 && !netflix) i = ImmersedSubtitlePlayback.readableIndex(cues, t, extras.playbackRate);
+  if (i < 0 && !netflix) i = ImmersedSubtitlePlayback.readableIndex(cues, t, extras.playbackRate, transcriptKind);
   let cue = cues[i];
   if (netflix?.visibleObserved) { i = netflix.visibleIndex ?? -1; cue = netflix.visibleCue; }
   if (netflix?.paused && netflix.navigationCue) { i = netflix.navigationCue.index; cue = netflix.navigationCue.cue; }

@@ -14,4 +14,6 @@ The Windows and Linux x64 preview archives use the same desktop Node service and
 
 Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The renderer offers Find in subtitles on the current available transcript. A short server-side listing cache lets Discover reuse the same provider query while keeping local filters and language checks separate.
 
+Long automatic YouTube cues can stay on screen briefly after their source end for reading and lookup. This display allowance respects the next cue and explicit clears. Seeking, replay, and pause-on-subtitle still use the source timing. Copying from the subtitle area omits ruby readings and keeps the written cue.
+
 On macOS, YouTube study fullscreen uses AppKit so keyboard commands from the embedded frame can enter or exit without a top-document HTML user gesture. Keep the Immersed reading and lookup elements inside the fullscreen player layout. The YouTube frame bridge suppresses the CC layer only during study fullscreen. Verified on-screen captions can repair a shorter ASR cue when the longer creator caption contains matching text on both sides of the error.

@@ -329,3 +329,15 @@ test('colloquial 即 expressions are available from either part of the subtitle'
  }
  assert.ok(!(await contextPhrases('即アウトレット', 1, 4)).some(phrase => phrase.form === '即アウト'));
 });
+
+test('dictionary-backed compound adjectives retain the spelling and inflection in captions', async () => {
+ for (const [text, lemma] of [['じじ臭い','じじ臭い'],['ジジ臭かった','ジジ臭い'],['爺臭く','爺臭い'],['子供っぽかった','子供っぽい']]) {
+  const [token] = await analyze(text);
+  assert.equal(token.text,text);
+  assert.equal(token.lemma,lemma);
+  assert.equal(token.pos,'adjective');
+ }
+ assert.equal((await analyze('椅子が臭い')).some(token => token.text === '椅子が臭い'),false);
+ const [phrase] = await contextPhrases('その言葉に触れて元気が出た。', 5, 8);
+ assert.equal(phrase.form, '言葉に触れる');
+});

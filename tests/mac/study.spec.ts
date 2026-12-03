@@ -4,6 +4,40 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+test("long automatic captions stay readable and copy without ruby readings", async ({ page }) => {
+  const caption = "いいことと悪いことは半分ずつ。うまくいかないことがあっても、いつまでも落ち込むことはないですね。";
+  await page.goto("/");
+  await page.evaluate(text => (window as any).eval(`
+    youtube={getCurrentTime:()=>window.__time,getPlayerState:()=>2};
+    window.__time=239.8;
+    source={type:'youtube',id:'abcdefghijk'};
+    transcriptKind='youtube-asr';
+    cues=[{start:236,end:239,text:${JSON.stringify(text)}}];
+    prefs.readings=true;
+    extras.wordStates['落ち込む']='unknown';
+    void renderCue();
+  `), caption);
+  await expect(page.getByRole("button", {name:"Look up 落ち込む", exact:true}).locator("rt")).toHaveText("おちこむ");
+  await page.evaluate(() => { (window as any).__time=241; });
+  await expect(page.locator("#subtitles .line")).toBeVisible();
+  const copy = await page.locator("#subtitles .line").evaluate(line => {
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const clipboardData = new DataTransfer();
+    line.dispatchEvent(new ClipboardEvent("copy", {clipboardData, bubbles:true, cancelable:true}));
+    return clipboardData.getData("text/plain");
+  });
+  expect(copy).toBe(caption);
+  await page.getByRole("button", {name:"Look up 半分", exact:true}).press("Enter");
+  await expect(page.locator("#definitions .dictionarySense p").first()).toHaveCSS("white-space", "pre-line");
+  await page.getByRole("button", {name:"Close lookup", exact:true}).press("Enter");
+  await page.evaluate(() => { (window as any).__time=246; });
+  await expect(page.locator("#subtitles")).toBeEmpty();
+});
+
 test("real morphology, level changes and hover pause/resume share the iOS policy", async ({
   page,
 }) => {

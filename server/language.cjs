@@ -251,7 +251,13 @@ async function analyzeUncached(text, grouped = true) {
       const internalParticle = part.slice(1,-1).some(t=>t.pos==='particle');
       const shortSuru = internalParticle && normalized.endsWith('す') && (index.get(normalized+'る')||[]).some(e=>e.sense.some(s=>s.partOfSpeech.includes('vs-s'))) ? normalized+'る' : '';
       const lemma = omitted || (internalParticle && (index.has(surface)?surface:index.has(normalized)?normalized:shortSuru));
+      const adjective = last.pos === 'adjective' && part.slice(0, -1).every(t => ['noun', 'prefix'].includes(t.pos)) &&
+        (index.get(normalized) || []).find(e => e.sense.some(s => s.partOfSpeech.includes('adj-i')));
       if (lemma) expression = { lemma, end: j + 1, pos: last.pos, omitted:!!omitted };
+      else if (adjective) {
+        const reading = adjective.kana.find(k => !k.appliesToKanji?.length || k.appliesToKanji.includes('*') || k.appliesToKanji.includes(normalized))?.text;
+        expression = { lemma: normalized, end: j + 1, pos: 'adjective', reading, recovered: true };
+      }
       else if (head.pos === 'verb' && last.pos === 'noun' && part.every(t => ['verb', 'noun', 'prefix'].includes(t.pos)) &&
         (index.get(surface) || []).some(e => e.sense.some(s => s.partOfSpeech.includes('n')))) {
         const entry = index.get(surface).find(e => e.sense.some(s => s.partOfSpeech.includes('n')));
@@ -383,6 +389,11 @@ async function contextPhrases(sentence, start, end) {
   for (const match of sentence.matchAll(/即(?:バレ|アウト)(?!\p{Script=Katakana}|ー)/gu)) {
     if (match.index <= start && match.index + match[0].length >= end) {
       return [{ form: match[0], definitions: [spokenPhraseGlosses[match[0]]] }];
+    }
+  }
+  for (const match of sentence.matchAll(/言葉に触れ(?:る|て|た|ない)/gu)) {
+    if (match.index <= start && match.index + match[0].length >= end) {
+      return [{ form: '言葉に触れる', definitions: ['to encounter or be exposed to someone’s words'] }];
     }
   }
   const { index, tags, tokenizer, spoken } = await initialize();

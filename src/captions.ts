@@ -67,7 +67,13 @@ export function parseCaptionTrack(value: unknown): TimedCue[] {
       }
       continue;
     }
-    const duration = event.dDurationMs === undefined ? 3000 : event.dDurationMs;
+    // Missing duration cannot end the cue before an explicitly timed word.
+    const lastOffset = event.dDurationMs === undefined ? segments.reduce((last, segment) => {
+      const offset = segment.tOffsetMs;
+      return typeof segment.utf8 === 'string' && typeof offset === 'number' && offset >= 0 && offset < 60_000
+        ? Math.max(last, offset) : last;
+    }, 0) : 0;
+    const duration = event.dDurationMs === undefined ? Math.max(3000, lastOffset + 1000) : event.dDurationMs;
     if (!Number.isFinite(duration) || duration <= 0 || raw.length > 2000) continue;
     const prefix = event.aAppend === 1 && previous ? previous.text : '';
     if (previous) for (const piece of previous.pieces) { piece.end = Math.min(piece.end, start); if (event.aAppend === 1) piece.hardEnd = true; }

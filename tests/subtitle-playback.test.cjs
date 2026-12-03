@@ -55,3 +55,12 @@ test('indexed playback preserves overlap priority, explicit clears and live appe
   assert.equal(activeIndex(lines, 8.5), 2);
   assert.equal(activeIndex([lines[2], lines[0]], 8.5), 1);
 });
+test('fast-fading long YouTube automatic captions get bounded extra reading time', () => {
+  const text = 'いいこと半分、悪いことも半分。だから悪いことがあっても落ち込むってことはないですね。'.repeat(2);
+  const cues = [{start:236,end:239,text},{start:245,end:247,text:'次の話'}];
+  assert.equal(readableIndex(cues, 242, 1, 'youtube-asr'), 0);
+  assert.equal(readableIndex(cues, 242, 1, 'human'), -1);
+  assert.equal(readableIndex(cues, 245, 1, 'youtube-asr'), 1);
+  assert.equal(readableIndex([{...cues[0],hardEnd:true}], 242, 1, 'youtube-asr'), -1);
+  assert.equal(readableIndex(cues.slice(0,1), 245.01, 1, 'youtube-asr'), -1);
+});
