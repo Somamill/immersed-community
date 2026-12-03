@@ -1117,30 +1117,40 @@ function positionLookup() {
   const x = viewport?.offsetLeft ?? 0, y = viewport?.offsetTop ?? 0;
   const right = x + (viewport?.width ?? innerWidth);
   const bottom = y + (viewport?.height ?? innerHeight);
+  const youtubeFocus = $("video").classList.contains("youtubeFullscreen");
+  $("video").classList.toggle("lookupExpanded", youtubeFocus);
   const panel = document.querySelector(".youtubeFullscreen .fullscreenStudy")?.getBoundingClientRect();
   const leftEdge = Math.max(x, panel?.left ?? x) + 12;
   const rightEdge = Math.min(right, panel?.right ?? right) - 12;
-  const topEdge = y + 12, bottomEdge = bottom - 12;
+  const topEdge = Math.max(y, panel?.top ?? y) + 12, bottomEdge = Math.min(bottom, panel?.bottom ?? bottom) - 12;
   const width = Math.max(1, Math.min(440, rightEdge - leftEdge));
   const netflixFocus = document.body.classList.contains("netflixFocus");
-  const fullscreen = document.fullscreenElement || netflixFocus;
+  const fullscreen = document.fullscreenElement || netflixFocus || youtubeFocus;
   const anchor = lookupAnchor?.isConnected ? lookupAnchor : selected?.start != null ? $("subtitles") : null;
   const rect = anchor?.getBoundingClientRect();
-  // In Netflix focus the entire cue must stay clear, including other wrapped lines.
-  const cue = (netflixFocus && $("subtitles").querySelector(".line")?.getBoundingClientRect()) || rect;
+  // Keep the entire fullscreen cue clear, including wrapped lines.
+  const cue = ((netflixFocus || youtubeFocus) && $("subtitles").querySelector(".line")?.getBoundingClientRect()) || rect;
   const above = cue ? cue.top - topEdge - 8 : 0;
   const below = cue ? bottomEdge - cue.bottom - 8 : 0;
-  const placeAbove = netflixFocus ? above > 0 : fullscreen ? above >= 240 || above > below : below < 260 && above > below;
+  const placeAbove = netflixFocus || youtubeFocus ? above > 0 : fullscreen ? above >= 240 || above > below : below < 260 && above > below;
   const room = placeAbove ? above : below;
   const available = room > 0 ? room : Infinity;
   const maxHeight = Math.max(1, Math.min(480, bottomEdge - topEdge, available));
   card.classList.toggle("compactLookup", maxHeight < 300);
   card.style.width = width + "px";
   card.style.maxHeight = maxHeight + "px";
-  const height = card.getBoundingClientRect().height;
   const left = rect ? rect.left - 12 : (leftEdge + rightEdge - width) / 2;
-  const top = cue ? placeAbove ? cue.top - height - 8 : cue.bottom + 8 : (topEdge + bottomEdge - height) / 2;
   card.style.left = Math.max(leftEdge, Math.min(rightEdge - width, left)) + "px";
+  if (placeAbove && room > 0) {
+    // Definitions can arrive after the card opens. Anchor its bottom so
+    // additional content grows away from the caption without a layout jump.
+    card.style.top = "auto";
+    card.style.bottom = innerHeight - cue.top + 8 + "px";
+    return;
+  }
+  card.style.bottom = "auto";
+  const height = card.getBoundingClientRect().height;
+  const top = cue ? placeAbove ? cue.top - height - 8 : cue.bottom + 8 : (topEdge + bottomEdge - height) / 2;
   card.style.top = Math.max(topEdge, Math.min(bottomEdge - height, top)) + "px";
 }
 let lookupLayoutFrame = null;
@@ -1177,6 +1187,7 @@ function closeLookup(resume = true) {
   cancelLookupHover();
   clearTimeout(leaveTimer); leaveTimer = null;
   $("lookup").classList.remove("show");
+  $("video").classList.remove("lookupExpanded");
   selected = null;
   lookupRevision++;
   if (netflix && document.body.classList.contains("netflixFocus")) setNetflixLookupExpanded(false);
@@ -2781,13 +2792,18 @@ $("video").addEventListener("pointermove", e => {
 $("video").addEventListener("focusin", e => {
   if (e.target.closest("#controls, #exitVideoFullscreen")) revealFullscreenControls();
 });
+$("video").addEventListener("dblclick", event => {
+  if (!(event.target instanceof HTMLVideoElement) || event.button !== 0) return;
+  event.preventDefault();
+  void toggleFullscreen().catch(error => status(error.message, true));
+});
 function restoreFullscreenStudy() {
   for (const [node, home] of fullscreenHomes) home.replaceWith(node);
   fullscreenHomes.clear();
   $("fullscreenStudy")?.remove();
   $("exitVideoFullscreen")?.remove();
   $("fullscreenWake")?.remove();
-  clearTimeout(fullscreenControlsTimer); $("video").classList.remove("controlsVisible", "fullscreenActive", "youtubeFullscreen");
+  clearTimeout(fullscreenControlsTimer); $("video").classList.remove("controlsVisible", "fullscreenActive", "youtubeFullscreen", "lookupExpanded");
   for (const id of ["controls", "speechProgress", "exitVideoFullscreen"]) $(id)?.classList.remove("fullscreenChromeHidden");
 }
 function updateFullscreenStudy() {

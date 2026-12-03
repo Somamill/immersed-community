@@ -50,7 +50,7 @@ test('embedded player keys and rewind buttons route to subtitle blocks instead o
 test('YouTube native fullscreen keeps Immersed captions and suppresses only the embedded caption layer', async ({page}) => {
   const embed = 'https://www.youtube.com/embed/A2Bdg3cFdPY';
   await page.route(embed, route => route.fulfill({contentType:'text/html', body:`
-    <div id="picture">Video frame text</div>
+    <div id="picture" class="html5-video-container">Video frame text</div>
     <div class="ytp-caption-window-container" style="display:block">YouTube caption</div>
     <button id="playerControl">Play</button>`}));
   await page.goto('/');
@@ -81,7 +81,9 @@ test('YouTube native fullscreen keeps Immersed captions and suppresses only the 
     }}}};
   });
   await embedded.addScriptTag({content:fs.readFileSync('desktop/player-bridge.js','utf8')});
-  await page.getByRole('button', {name:'Video fullscreen',exact:true}).click();
+  await frame.locator('#playerControl').dblclick();
+  expect(await page.evaluate(() => (window as any).fullscreenRequests)).toEqual([]);
+  await frame.locator('#picture').dblclick();
   await expect(page.locator('#video')).toHaveClass(/nativeYouTubeFullscreen/);
   await expect(page.locator('#fullscreenStudy #subtitles').getByRole('button', {name:'Look up 分析',exact:true})).toBeVisible();
   const playerBounds = await page.locator('#video').boundingBox();
@@ -103,7 +105,11 @@ test('YouTube native fullscreen keeps Immersed captions and suppresses only the 
   await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
   await frame.locator('#playerControl').press('Escape');
   await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
-  expect(await page.evaluate(() => (window as any).fullscreenRequests)).toEqual([true,false,true,false]);
+  await frame.locator('#picture').dblclick();
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await frame.locator('#picture').dblclick();
+  await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fullscreenRequests)).toEqual([true,false,true,false,true,false]);
 });
 
 test('YouTube reading stays centered during a paused delayed seek and its panes resize persistently',async({page})=>{

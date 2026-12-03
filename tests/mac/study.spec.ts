@@ -68,7 +68,7 @@ test("lookup stays under a stationary cursor and playback skips redundant contro
   await expect(page.locator("#lookup")).not.toHaveClass(/show/);
 });
 
-test("logo returns home and YouTube fullscreen keeps outlined subtitles beside the embed", async ({ page }) => {
+test("logo returns home and YouTube fullscreen keeps outlined subtitles centered below the embed", async ({ page }) => {
   await page.route("**/api/desktop/search?*", route => route.fulfill({json:{videos:[]}}));
   await page.goto("/");
   await page.evaluate(() => window.eval(`
@@ -81,11 +81,17 @@ test("logo returns home and YouTube fullscreen keeps outlined subtitles beside t
   const line = page.locator("#fullscreenStudy .line");
   await expect(line).toHaveCSS("-webkit-text-stroke-width", "2px");
   await expect(page.locator("#fullscreenStudy #subtitles")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  const [player, study] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#fullscreenStudy").boundingBox()]);
-  expect(player!.x + player!.width).toBeLessThanOrEqual(study!.x + 1);
+  const [player, study, caption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#fullscreenStudy").boundingBox(), line.boundingBox()]);
+  expect(player!.width).toBeCloseTo(study!.width, 0);
+  expect(player!.y + player!.height).toBeLessThanOrEqual(study!.y + 1);
+  expect(caption!.x + caption!.width / 2).toBeCloseTo(player!.x + player!.width / 2, 0);
   await expect(page.locator("#controls")).toHaveCSS("opacity", "0");
   await page.getByRole("button", {name:"Look up 転花", exact:true}).press("Enter");
   await expect(page.locator("#definitions")).toContainText("may be a name or a term coined for the video");
+  const [expandedPlayer, lookup, sameCaption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#lookup").boundingBox(), line.boundingBox()]);
+  expect(expandedPlayer!.y + expandedPlayer!.height).toBeLessThan(lookup!.y);
+  expect(lookup!.y + lookup!.height).toBeLessThan(sameCaption!.y);
+  expect(sameCaption!.y).toBeCloseTo(caption!.y, 0);
   await page.evaluate(() => { (window as any).immersedYouTubeFullscreen(false); });
   await page.getByRole("button", {name:"Immersed home"}).press("Enter");
   await expect(page.getByRole("heading", {name:"Discover"})).toBeVisible();

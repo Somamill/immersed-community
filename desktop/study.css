@@ -1260,15 +1260,25 @@ html[data-dot-theme] body button.understanding { background: transparent; border
   .lookup.show, .fullscreenStudy, .discoveryPage:not([hidden]) { animation: none; }
 }
 
-/* The official YouTube player and study controls occupy separate rectangles. */
-.video.youtubeFullscreen { --study-width: clamp(260px, 34vw, 480px); }
+/* Keep the official YouTube player clear above the centered study area. */
+.video.youtubeFullscreen {
+  --caption-height: max(0px, min(clamp(124px, 20dvh, 160px), calc(100dvh - 200px)));
+  --study-height: var(--caption-height);
+}
+.video.youtubeFullscreen.lookupExpanded { --study-height: max(0px, min(550px, calc(100dvh - 200px))); }
 .video.nativeYouTubeFullscreen { position: fixed; inset: 0; z-index: 1000; }
-.video.youtubeFullscreen #player, .video.youtubeFullscreen iframe { width: calc(100% - var(--study-width)); right: auto; }
-.youtubeFullscreen .fullscreenStudy { left: auto; width: var(--study-width); padding: 16px 12px; justify-content: center; }
+.video.youtubeFullscreen #player, .video.youtubeFullscreen iframe { height: calc(100% - var(--study-height)); bottom: auto; }
+.youtubeFullscreen .fullscreenStudy { top: auto; height: var(--study-height); padding: 0; }
 .youtubeFullscreen #subtitles, .netflixFocus #subtitles { --subtitle-size: clamp(26px, 3.2vw, 38px); }
-.youtubeFullscreen .fullscreenStudy .subtitles { width: 100%; max-height: 62vh; padding-inline: 4px; margin-bottom: 0; }
-.youtubeFullscreen .fullscreenStudy .controls { position: absolute; bottom: 16px; max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
-.youtubeFullscreen .fullscreenWake { left: auto; width: var(--study-width); }
+.youtubeFullscreen .fullscreenStudy .subtitles {
+  width: min(1100px, 100%); height: var(--caption-height); max-height: 100%;
+  padding: 26px 16px 8px; margin: 0; pointer-events: none;
+}
+.youtubeFullscreen .fullscreenStudy .line { pointer-events: auto; }
+.youtubeFullscreen .fullscreenStudy .controls { position: absolute; top: 6px; max-width: calc(100% - 112px); flex-wrap: wrap; justify-content: center; }
+.youtubeFullscreen .exitVideoFullscreen { top: calc(100% - var(--study-height) + 8px); }
+.youtubeFullscreen .fullscreenWake { height: var(--study-height); }
+.youtubeFullscreen.lookupExpanded .controls, .youtubeFullscreen.lookupExpanded .exitVideoFullscreen { visibility: hidden; }
 
 .ankiPreview:not(:empty) { display: grid; gap: 8px; margin: 12px 0; }
 .ankiPreview p { white-space: pre-wrap; overflow-wrap: anywhere; }

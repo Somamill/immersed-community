@@ -2,7 +2,8 @@
    them. Route its seek controls to the same subtitle navigation as the reader. */
 (() => {
   if (!['www.youtube.com','www.youtube-nocookie.com'].includes(location.hostname) || !location.pathname.startsWith('/embed/')) return;
-  const post = payload => window.webkit?.messageHandlers?.immersedPlayer?.postMessage(payload);
+  const bridge = window.webkit?.messageHandlers?.immersedPlayer;
+  const post = payload => bridge?.postMessage(payload);
   let studyFullscreen = false;
   const originalDisplay = new Map();
   function updateCaptions() {
@@ -35,6 +36,11 @@
     const direction = ['ArrowLeft','j','J'].includes(event.key) ? -1 : ['ArrowRight','l','L'].includes(event.key) ? 1 : 0;
     if(!direction)return;
     event.preventDefault();event.stopImmediatePropagation();post({direction});
+  },true);
+  document.addEventListener('dblclick', event => {
+    const surface = event.target.closest?.('video, .html5-video-container, .ytp-cued-thumbnail-overlay');
+    if (!bridge || event.button !== 0 || !surface || event.target.closest?.('button, a, input, [role="button"]')) return;
+    event.preventDefault(); event.stopImmediatePropagation(); post({exitFullscreen:false});
   },true);
   const labelButtons = () => {
     for(const button of document.querySelectorAll('button[aria-label]')) {
