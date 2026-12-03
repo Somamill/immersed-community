@@ -1023,6 +1023,8 @@ header { position: sticky; z-index: 40; top: 12px; margin: 12px 22px 0 100px; he
 header .brand { min-width: 40px; }
 header .brand strong { display: none; }
 header .brand img { width: 40px; height: 40px; }
+.brandHome { display: grid; place-items: center; padding: 0; border: 0; background: none; border-radius: 8px; flex: none; }
+.brandHome:focus-visible { outline: 2px solid var(--dot-accent); outline-offset: 3px; }
 header #search { max-width: none; min-width: 130px; gap: 5px; }
 header #query { background: #07130e50; border: 1px solid #ffffff1c; height: 46px; padding: 10px 14px; }
 header nav { display: flex; gap: 5px; }
@@ -1180,9 +1182,9 @@ html.netflixFocus, body.netflixFocus { background: transparent !important; }
 .netflixFocus .word { background: transparent; color: inherit; }
 .netflixFocus .word:hover { background: #0005; }
 .netflixFocus .lookup { text-shadow: none; }
-.netflixFocus .lookup.compactLookup { overflow-y: auto; }
-.netflixFocus .compactLookup .lookupBody { flex: 0 0 auto; overflow: visible; }
-.netflixFocus .compactLookup .wordStates button { flex-direction: row; justify-content: center; }
+.lookup.compactLookup { overflow-y: auto; }
+.compactLookup .lookupBody { flex: 0 0 auto; overflow: visible; }
+.compactLookup .wordStates button { flex-direction: row; justify-content: center; }
 
 /* Everyday Netflix mode contains the reading surface, not a diagnostics panel. */
 .netflixMode #netflixOptions, .netflixMode .studyHead { display: none; }
@@ -1249,7 +1251,7 @@ html[data-dot-theme] body button.understanding { background: transparent; border
 
 .fullscreenStudy .subtitles { background: transparent; }
 
-@keyframes lookupAppear { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes lookupAppear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes surfaceAppear { from { opacity: .65; } to { opacity: 1; } }
 .lookup.show { animation: lookupAppear 120ms ease-out; }
 .fullscreenStudy { animation: surfaceAppear 160ms ease-out; }
@@ -1262,12 +1264,11 @@ html[data-dot-theme] body button.understanding { background: transparent; border
 .video.youtubeFullscreen { --study-width: clamp(260px, 34vw, 480px); }
 .video.nativeYouTubeFullscreen { position: fixed; inset: 0; z-index: 1000; }
 .video.youtubeFullscreen #player, .video.youtubeFullscreen iframe { width: calc(100% - var(--study-width)); right: auto; }
-.youtubeFullscreen .fullscreenStudy { left: auto; width: var(--study-width); padding: 16px 12px; background: var(--netflix-pane, #111916); justify-content: center; }
-.youtubeFullscreen .fullscreenStudy .subtitles { width: 100%; max-height: 55vh; }
-.youtubeFullscreen .fullscreenStudy .controls { flex-wrap: wrap; justify-content: center; }
+.youtubeFullscreen .fullscreenStudy { left: auto; width: var(--study-width); padding: 16px 12px; justify-content: center; }
+.youtubeFullscreen #subtitles, .netflixFocus #subtitles { --subtitle-size: clamp(26px, 3.2vw, 38px); }
+.youtubeFullscreen .fullscreenStudy .subtitles { width: 100%; max-height: 62vh; padding-inline: 4px; margin-bottom: 0; }
+.youtubeFullscreen .fullscreenStudy .controls { position: absolute; bottom: 16px; max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
 .youtubeFullscreen .fullscreenWake { left: auto; width: var(--study-width); }
-.video.youtubeFullscreen:not(.controlsVisible) .fullscreenStudy .controls,
-.video.youtubeFullscreen:not(.controlsVisible) .exitVideoFullscreen { opacity: 1; transform: none; pointer-events: auto; }
 
 .ankiPreview:not(:empty) { display: grid; gap: 8px; margin: 12px 0; }
 .ankiPreview p { white-space: pre-wrap; overflow-wrap: anywhere; }

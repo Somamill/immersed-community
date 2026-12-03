@@ -4,6 +4,60 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+test("lookup stays under a stationary cursor and playback skips redundant control writes", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => window.eval(`
+    youtube={getCurrentTime:()=>1,getPlayerState:()=>2};
+    cues=[{start:0,end:5,text:'政治について話します。'}];
+    void renderCue();
+  `));
+  const word = page.getByRole("button", {name:"Look up 政治", exact:true});
+  await word.hover();
+  await expect(page.locator("#lookup")).toHaveClass(/show/);
+  await word.evaluate(node => { (window as any).__hoveredWord = node; });
+  await page.keyboard.press("3");
+  await expect(word).toHaveAttribute("data-word-state", "known");
+  const changes = await page.locator("#replay").evaluate(button => new Promise<number>(resolve => {
+    let count = 0;
+    const observer = new MutationObserver(records => { count += records.length; });
+    observer.observe(button, {attributes:true, attributeFilter:["disabled"]});
+    setTimeout(() => { observer.disconnect(); resolve(count); }, 450);
+  }));
+  expect(changes).toBe(0);
+  expect(await word.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return node === (window as any).__hoveredWord && target?.closest(".word") === node && getComputedStyle(node).cursor === "pointer";
+  })).toBe(true);
+  await expect(page.locator("#lookup")).toHaveClass(/show/);
+  await page.locator("header").hover();
+  await expect(page.locator("#lookup")).not.toHaveClass(/show/);
+});
+
+test("logo returns home and YouTube fullscreen keeps outlined subtitles beside the embed", async ({ page }) => {
+  await page.route("**/api/desktop/search?*", route => route.fulfill({json:{videos:[]}}));
+  await page.goto("/");
+  await page.evaluate(() => window.eval(`
+    source={type:'youtube',id:'abcdefghijk'};
+    youtube={getCurrentTime:()=>1,getPlayerState:()=>2};
+    cues=[{start:0,end:5,text:'“転花 ”技術と「霊花」'}];
+    const player=document.createElement('div'); player.id='player'; $('video').replaceChildren(player);
+    void renderCue(); window.immersedYouTubeFullscreen(true);
+  `));
+  const line = page.locator("#fullscreenStudy .line");
+  await expect(line).toHaveCSS("-webkit-text-stroke-width", "2px");
+  await expect(page.locator("#fullscreenStudy #subtitles")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const [player, study] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#fullscreenStudy").boundingBox()]);
+  expect(player!.x + player!.width).toBeLessThanOrEqual(study!.x + 1);
+  await expect(page.locator("#controls")).toHaveCSS("opacity", "0");
+  await page.getByRole("button", {name:"Look up 転花", exact:true}).press("Enter");
+  await expect(page.locator("#definitions")).toContainText("may be a name or a term coined for the video");
+  await page.evaluate(() => { (window as any).immersedYouTubeFullscreen(false); });
+  await page.getByRole("button", {name:"Immersed home"}).press("Enter");
+  await expect(page.getByRole("heading", {name:"Discover"})).toBeVisible();
+  await expect(page.locator("#watchPage")).toBeHidden();
+});
+
 test("long automatic captions stay readable and copy without ruby readings", async ({ page }) => {
   const caption = "いいことと悪いことは半分ずつ。うまくいかないことがあっても、いつまでも落ち込むことはないですね。";
   await page.goto("/");

@@ -469,6 +469,11 @@ window.immersedNetflixEvent = data => {
   } else if (data.event === "line" && typeof data.text === "string" && Number.isFinite(data.time)) {
     if (data.id && data.id !== netflix.id) return;
     const text = data.text.slice(0,4000).trim(), at = Math.max(0, data.time);
+    if (netflix.visibleObserved && text && text === netflix.visibleCue?.text &&
+        at >= netflix.time - .05 && at <= netflix.time + .5 && !netflix.navigationCue) {
+      netflix.time = at;
+      return;
+    }
     const normalized = value => value.replace(/\s/gu, '');
     let index = -1, distance = Infinity;
     if (text) for (let i=0; i<cues.length; i++) {
@@ -1126,9 +1131,9 @@ function positionLookup() {
   const below = cue ? bottomEdge - cue.bottom - 8 : 0;
   const placeAbove = netflixFocus ? above > 0 : fullscreen ? above >= 240 || above > below : below < 260 && above > below;
   const room = placeAbove ? above : below;
-  const available = room >= (netflixFocus ? 1 : 120) ? room : Infinity;
+  const available = room > 0 ? room : Infinity;
   const maxHeight = Math.max(1, Math.min(480, bottomEdge - topEdge, available));
-  card.classList.toggle("compactLookup", netflixFocus && maxHeight < 300);
+  card.classList.toggle("compactLookup", maxHeight < 300);
   card.style.width = width + "px";
   card.style.maxHeight = maxHeight + "px";
   const height = card.getBoundingClientRect().height;
@@ -1137,11 +1142,18 @@ function positionLookup() {
   card.style.left = Math.max(leftEdge, Math.min(rightEdge - width, left)) + "px";
   card.style.top = Math.max(topEdge, Math.min(bottomEdge - height, top)) + "px";
 }
-new ResizeObserver(() => positionLookup()).observe($("lookup"));
-window.addEventListener("resize", positionLookup);
-document.addEventListener("scroll", () => { if (selected) positionLookup(); }, true);
-window.visualViewport?.addEventListener("resize", positionLookup);
-window.visualViewport?.addEventListener("scroll", positionLookup);
+let lookupLayoutFrame = null;
+function scheduleLookupPosition() {
+  if (!selected || lookupLayoutFrame !== null) return;
+  lookupLayoutFrame = requestAnimationFrame(() => { lookupLayoutFrame = null; positionLookup(); });
+}
+new ResizeObserver(scheduleLookupPosition).observe($("lookup"));
+window.addEventListener("resize", scheduleLookupPosition);
+document.addEventListener("scroll", event => {
+  if (!$("lookup").contains(event.target)) scheduleLookupPosition();
+}, true);
+window.visualViewport?.addEventListener("resize", scheduleLookupPosition);
+window.visualViewport?.addEventListener("scroll", scheduleLookupPosition);
 window.addEventListener("blur", () => { if (selected && !lookupPinned) closeLookup(); });
 function scheduleLookupLeave() {
   clearTimeout(hoverTimer);
@@ -1232,7 +1244,6 @@ async function openLookup(token, pinned = false, anchor = null) {
   $("lookup").classList.add("show");
   $("lookup").scrollTop = 0;
   $("lookup").querySelector(".lookupBody").scrollTop = 0;
-  positionLookup();
   updateWordNavigation();
   $("lookupWord").textContent = token.text;
   $("reading").textContent = token.reading || "";
@@ -1248,6 +1259,7 @@ async function openLookup(token, pinned = false, anchor = null) {
   $("contextMeaning").hidden = true;
   $("contextMeaning").replaceChildren();
   updateKnown();
+  positionLookup();
   const caption = lookupCue;
   if (caption && token.start != null) {
     const context = {
@@ -1323,8 +1335,8 @@ async function explainContext(revision, context, attempts = 0) {
 function renderDefinitions() {
   $("definitions").replaceChildren();
   if (!lookupEntries.length) {
-    $("definitions").textContent = /^[ァ-ヿ]$/u.test(selected?.lemma || "")
-      ? "No reliable word match. This subtitle may be misheard; replay the line to check the audio."
+    $("definitions").textContent = selected?.quotedTerm ? "No dictionary entry. This may be a name or a term coined for the video."
+      : /^[ァ-ヿ]$/u.test(selected?.lemma || "") ? "No reliable word match. This subtitle may be misheard; replay the line to check the audio."
       : "No dictionary entry found.";
     return;
   }
@@ -1419,8 +1431,7 @@ function setWordState(state) {
   for (const node of $("subtitles").querySelectorAll('.word')) if (node.dataset.lemma === lemma) {
     node.classList.toggle('unknown', state !== 'ignored' && state !== 'known'); node.dataset.wordState = state;
   }
-  // Keep the hovered node and popup stable; redraw after lookup closes.
-  cueIndex = -1;
+  // Keep the hovered node and popup stable; closeLookup invalidates the cue.
 }
 for (const [key,state] of Object.entries(wordStates)) {
   const item = button('', () => setWordState(state)); item.dataset.state = state;
@@ -2887,6 +2898,11 @@ $("openFile").onclick = () =>
     : $("fileInput").click();
 $("fileInput").onchange = () => void importMedia($("fileInput").files[0]);
 $("discoverButton").onclick = () => showDiscovery();
+$("homeButton").onclick = () => {
+  if (netflix) $("leaveNetflix").click();
+  if ($("discovery").hidden || $("discoverSubscriptionsButton").getAttribute("aria-pressed") === "true") showDiscovery();
+  else closePanel();
+};
 $("watchButton").onclick = showWatch;
 $("refreshDiscovery").onclick = () => void searchYouTube(discoveryQuery);
 $("libraryButton").onclick = showLibrary;
@@ -3031,7 +3047,8 @@ function tick(t) {
     }
     void renderCue(time);
     scanCurrentVideoCaption(t);
-    $("replay").disabled = !(lookupCue || netflix?.navigationCue?.cue || renderedCue);
+    const canReplay = !!(lookupCue || netflix?.navigationCue?.cue || renderedCue);
+    if ($("replay").disabled === canReplay) $("replay").disabled = !canReplay;
     const playingNow = !finished && isPlaying;
     if (playingNow !== lastPlayingState) { lastPlayingState = playingNow; setPlayIcon(playingNow); }
     if (pendingSeek && youtube?.getPlayerState) {
@@ -3072,7 +3089,7 @@ function applyPaneShare(value) {
   extras.paneShare=Math.max(min,Math.min(max,Number(value)||.6));
   $("watchPage").style.setProperty("--video-share",String(extras.paneShare));
   divider.setAttribute("aria-valuenow",String(Math.round(extras.paneShare*100)));
-  if (selected) positionLookup();
+  scheduleLookupPosition();
 }
 applyPaneShare(extras.paneShare);
 window.addEventListener("resize",()=>applyPaneShare(extras.paneShare));

@@ -237,6 +237,19 @@ async function analyzeUncached(text, grouped = true) {
     let end = i + 1;
     const grammar = [...head.grammar];
     const remaining = text.slice(head.start);
+    // Treat a quoted, unlisted kanji term as a unit without guessing its reading.
+    const quoted = head.start > 0 && /[“「『"]/u.test(text[head.start - 1]) &&
+      /^(\p{Script=Han}{2,8})(?=\s*(?:[”」』"]|$))/u.exec(remaining)?.[1];
+    if (quoted && !index.has(quoted) && !atlas.has(quoted)) {
+      const boundary = head.start + quoted.length;
+      let next = end;
+      while (next < tokens.length && tokens[next - 1].end < boundary) next++;
+      if (tokens[next - 1].end === boundary) {
+        result.push({ ...head, text: quoted, end: boundary, lemma: quoted, reading: '', pos: 'noun', proper: false, grammar: [], quotedTerm: true });
+        i = next;
+        continue;
+      }
+    }
     // Longest dictionary-backed expression, including an inflected final verb.
     // Require an internal particle so ordinary noun grouping keeps its rules.
     let expression = null;

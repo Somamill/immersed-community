@@ -341,3 +341,15 @@ test('dictionary-backed compound adjectives retain the spelling and inflection i
  const [phrase] = await contextPhrases('その言葉に触れて元気が出た。', 5, 8);
  assert.equal(phrase.form, '言葉に触れる');
 });
+
+test('unlisted quoted kanji terms have one lookup target and no invented reading', async () => {
+ for (const [caption, term] of [['“転花\u00a0”技術','転花'],['「霊花」','霊花'],['“霊花','霊花']]) {
+  const tokens = await analyze(caption);
+  assert.equal(tokens.map(token => token.text).join(''),caption);
+  const match = tokens.find(token => token.text === term);
+  assert.equal(match?.quotedTerm,true);
+  assert.equal(match.lemma,term);
+  assert.equal(match.reading,'');
+ }
+ assert.ok(!(await analyze('「政治」')).some(token => token.quotedTerm));
+});
