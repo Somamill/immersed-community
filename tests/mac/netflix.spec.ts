@@ -1,6 +1,23 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 
+test('Netflix matches repeated caption text at the current time and rebuilds the index on track changes', async ({page}) => {
+  await page.addInitScript(() => { (window as any).webkit = {messageHandlers:{immersed:{postMessage(){}}}}; });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Netflix',exact:true}).click();
+  const indexes = await page.evaluate(() => window.eval(`
+    const emitCaption = window.immersedNetflixEvent;
+    emitCaption({event:'state',id:'123',time:30,paused:true});
+    emitCaption({event:'cues',language:'ja',cues:[{start:1,end:3,text:'日本 語'},{start:29,end:32,text:'日本語'}]});
+    emitCaption({event:'line',id:'123',text:'日本語',time:30});
+    const beforeTrackChange = netflix.visibleIndex;
+    emitCaption({event:'cues',language:'ja',cues:[{start:29,end:32,text:'日本語'}]});
+    [beforeTrackChange,netflix.visibleIndex];
+  `));
+  expect(indexes).toEqual([1,0]);
+  await expect(page.getByRole('button',{name:'Look up 日本語',exact:true})).toBeVisible();
+});
+
 const caption = `<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xml:lang="ja" ttp:tickRate="10000000"><body><div><p begin="10000000t" end="30000000t">政治について<br/>話します。</p><p begin="30000000t" dur="2s"><span>国威発揚</span>という本。</p></div></body></tt>`;
 
 test('Netflix caption formats preserve kanji and accurate original timing', async ({page}) => {

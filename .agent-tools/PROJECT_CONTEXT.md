@@ -14,6 +14,8 @@ The Windows and Linux x64 preview archives use the same desktop Node service and
 
 Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The renderer offers Find in subtitles on the current available transcript. A short server-side listing cache lets Discover reuse the same provider query while keeping local filters and language checks separate.
 
+Caption analysis prepares the next line without issuing dictionary requests for unread words. Cached analysis renders lookup targets without a plain-text redraw. Hover starts one word lookup during its dwell, while phrase and context work reuse bounded caches. The Netflix renderer indexes normalized text for complete tracks and resolves repeated captions by the playback clock.
+
 Long automatic YouTube cues can stay on screen briefly after their source end for reading and lookup. This display allowance respects the next cue and explicit clears. Seeking, replay, and pause-on-subtitle still use the source timing. Copying from the subtitle area omits ruby readings and keeps the written cue.
 
 On macOS, YouTube study fullscreen uses AppKit so keyboard commands from the embedded frame can enter or exit without a top-document HTML user gesture. The outlined Immersed subtitles and lookup stay in a study area beside the YouTube embed, with playback controls revealed on demand. The YouTube frame bridge suppresses the CC layer only during study fullscreen. Verified on-screen captions can repair a shorter ASR cue when the longer creator caption contains matching text on both sides of the error.

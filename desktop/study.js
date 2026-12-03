@@ -104,6 +104,7 @@ let localMedia = null,
   hoverCooldownUntil = 0,
   cueSeek = null,
   hoverTimer = null,
+  hoverWarmTimer = null,
   hoverSequence = 0,
   leaveTimer = null,
   levels = {},
@@ -242,44 +243,27 @@ function cacheSet(cache, key, value, max = 250) {
 }
 const pendingDictionary = new Map();
 const dictionaryKey = token => [token.lemma, token.reading, token.pos, token.proper].join(":");
+function cachedRequest(cache, pending, key, request, canCache = () => true) {
+  if (cache.has(key)) return Promise.resolve(cache.get(key));
+  if (pending.has(key)) return pending.get(key);
+  const task = request().then(value => {
+    if (pending.get(key) === task && canCache(value)) cacheSet(cache, key, value);
+    return value;
+  }).finally(() => { if (pending.get(key) === task) pending.delete(key); });
+  pending.set(key, task);
+  return task;
+}
 function dictionaryFor(token) {
-  const key = dictionaryKey(token);
-  if (dictionaryCache.has(key)) return Promise.resolve(dictionaryCache.get(key));
-  if (!pendingDictionary.has(key)) pendingDictionary.set(key, api("immersion/dictionary", {
+  return cachedRequest(dictionaryCache, pendingDictionary, dictionaryKey(token), () => api("immersion/dictionary", {
     word: token.lemma, reading: token.reading || "", pos: token.pos || "", proper: String(!!token.proper),
-  }).then(data => { cacheSet(dictionaryCache, key, data); return data; }).finally(() => pendingDictionary.delete(key)));
-  return pendingDictionary.get(key);
+  }));
 }
 function analyze(text) {
-  if (analysisCache.has(text)) return Promise.resolve(analysisCache.get(text));
-  if (pendingAnalysis.has(text)) return pendingAnalysis.get(text);
-  const task = api("immersion/analyze", { text })
-    .then((data) => {
-      cacheSet(analysisCache, text, data.tokens);
-      for (const token of data.tokens) {
-        const key = ["particle", "auxiliary"].includes(token.pos)
-          ? "grammar:" + token.pos + ":" + token.lemma
-          : token.proper
-            ? token.lemma + ":name:" + token.reading
-            : token.lemma;
-        const exact = [
-          token.lemma,
-          token.reading,
-          token.pos,
-          token.proper,
-        ].join(":");
-        if (data.lookups && Object.hasOwn(data.lookups, exact))
-          cacheSet(dictionaryCache, exact, { data: data.lookups[exact] });
-        else if (data.dictionary && Object.hasOwn(data.dictionary, key))
-          cacheSet(dictionaryCache, exact, { data: data.dictionary[key] });
-      }
-      // Make the line interactive before warming its dictionary entries.
-      for (const token of data.tokens.filter(t => t.word).slice(0, 6)) void dictionaryFor(token).catch(() => {});
-      return data.tokens;
-    })
-    .finally(() => pendingAnalysis.delete(text));
-  pendingAnalysis.set(text, task);
-  return task;
+  return cachedRequest(analysisCache, pendingAnalysis, text, async () => {
+    const { tokens } = await api("immersion/analyze", { text });
+    if (!Array.isArray(tokens)) throw Error("Invalid subtitle analysis");
+    return tokens;
+  });
 }
 const wordStates = { '1': 'unknown', '2': 'learning', '3': 'known', '4': 'ignored' };
 const stateLabel = state => ({unknown:'Unknown',learning:'Learning',known:'Known',ignored:'Ignored'})[state];
@@ -348,7 +332,7 @@ function stopMedia() {
   speechProgress();
   void flushPlayback();
   stopTranscriptRequest();
-  clearTimeout(hoverTimer);
+  cancelLookupHover();
   clearTimeout(leaveTimer);
   requestGeneration++;
   screenFrames.clear();
@@ -430,12 +414,13 @@ function openNetflix(url = null, startAt = null) {
   window.webkit.messageHandlers.immersed.postMessage({ action: "openNetflix", url: targetURL });
 }
 window.openNetflix = openNetflix;
+const netflixCaptionKey = text => text.replace(/\s/gu, '');
 window.immersedNetflixEvent = data => {
   if (!netflix || !data || typeof data !== "object") return;
   if (data.event === "reset") {
     closeLookup(false); cues = []; cueIndex = -1; renderGeneration++; requestGeneration++;
     coverageTokens = []; updateCoverage();
-    netflix.id = String(data.id || ""); netflix.fullTrack = false; netflix.liveCue = null; netflix.originalSent = false;
+    netflix.id = String(data.id || ""); netflix.fullTrack = false; netflix.trackByText = null; netflix.liveCue = null; netflix.originalSent = false;
     netflix.visibleObserved = false; netflix.visibleCue = null; netflix.visibleIndex = -1; netflix.navigationCue = null;
     source = null; $("subtitles").textContent = "Choose subtitles in Netflix to begin.";
   } else if (data.event === "state" && Number.isFinite(data.time)) {
@@ -461,10 +446,20 @@ window.immersedNetflixEvent = data => {
     requestGeneration++;
     cues = data.cues.slice(0, 30000).filter(c => typeof c.text === "string" && c.text.length <= 4000 && Number.isFinite(c.start) && c.start >= 0 && Number.isFinite(c.end) && c.end > c.start)
       .map(c => ({ start: c.start, end: c.end, text: c.text })).sort((a,b) => a.start-b.start || a.end-b.end);
+    netflix.trackByText = new Map();
+    cues.forEach((cue, index) => {
+      const key = netflixCaptionKey(cue.text);
+      if (!netflix.trackByText.has(key)) netflix.trackByText.set(key, []);
+      netflix.trackByText.get(key).push(index);
+    });
     netflix.fullTrack = cues.length > 0; netflix.liveCue = null; netflix.language = String(data.language || "");
     transcriptKind = "netflix-original"; cueIndex = -1; renderGeneration++;
     $("netflixStatus").textContent = data.label || (netflix.language ? "Original subtitles · " + netflix.language : "Original Netflix subtitles");
-    if (netflix.visibleObserved) window.immersedNetflixEvent({ event: "line", text: netflix.visibleCue?.text || "", time: netflix.time });
+    if (netflix.visibleObserved) {
+      const text = netflix.visibleCue?.text || "";
+      netflix.visibleCue = null;
+      window.immersedNetflixEvent({ event: "line", text, time: netflix.time });
+    }
     void renderCue(); void sampleCoverage();
   } else if (data.event === "line" && typeof data.text === "string" && Number.isFinite(data.time)) {
     if (data.id && data.id !== netflix.id) return;
@@ -474,12 +469,12 @@ window.immersedNetflixEvent = data => {
       netflix.time = at;
       return;
     }
-    const normalized = value => value.replace(/\s/gu, '');
     let index = -1, distance = Infinity;
-    if (text) for (let i=0; i<cues.length; i++) {
-      if (normalized(cues[i].text) !== normalized(text)) continue;
+    const matches = text && netflix.fullTrack ? netflix.trackByText.get(netflixCaptionKey(text)) : null;
+    for (const i of matches || []) {
       const delta = at < cues[i].start ? cues[i].start - at : at > cues[i].end ? at - cues[i].end : 0;
       if (delta < distance) { index=i; distance=delta; }
+      if (!distance) break;
     }
     if (netflix.navigationCue && (text || Math.abs(at - netflix.navigationCue.cue.start) > .15)) netflix.navigationCue = null;
     netflix.visibleObserved = true; netflix.visibleIndex = distance < 20 ? index : -1;
@@ -992,6 +987,7 @@ function bindJapanesePunctuation(line) {
   }
 }
 const captionGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+let nextCueAnalysis = null;
 document.addEventListener("copy", event => {
   const selection = window.getSelection();
   if (!event.clipboardData || !selection || selection.isCollapsed || !selection.rangeCount) return;
@@ -1037,17 +1033,16 @@ async function renderCue(t = currentTime()) {
   }
   refineNearCue(i);
   const text = cue.text;
-  $("subtitles").textContent = text;
-  let tokens;
-  try {
-    tokens = await analyze(text);
-  } catch {
-    if (generation === renderGeneration)
-      status(
-        "The local dictionary is unavailable; subtitle text is preserved.",
-        true,
-      );
-    return;
+  let tokens = analysisCache.get(text);
+  if (!tokens) {
+    $("subtitles").textContent = text;
+    try {
+      tokens = await analyze(text);
+    } catch {
+      if (generation === renderGeneration)
+        status("The local dictionary is unavailable; subtitle text is preserved.", true);
+      return;
+    }
   }
   if (generation !== renderGeneration) return;
   const line = el(
@@ -1092,12 +1087,16 @@ async function renderCue(t = currentTime()) {
     button.onclick = () => openLookup(token, false, button);
     button.onmouseenter = () => {
       clearTimeout(leaveTimer); leaveTimer = null;
-      clearTimeout(hoverTimer);
-      if (extras.hoverLookup && performance.now() >= hoverCooldownUntil)
-        hoverTimer = setTimeout(() => openLookup(token, false, button), selected ? 35 : 65);
+      cancelLookupHover();
+      if (extras.hoverLookup && performance.now() >= hoverCooldownUntil) {
+        // Warm only the word the pointer settles on, while the hover delay runs.
+        hoverWarmTimer = setTimeout(() => {
+          if (button.isConnected) void dictionaryFor(token).catch(() => {});
+        }, 16);
+        hoverTimer = setTimeout(() => openLookup(token, false, button), selected ? 25 : 45);
+      }
     };
     button.onmouseleave = () => {
-      clearTimeout(hoverTimer);
       scheduleLookupLeave();
     };
     line.append(button);
@@ -1107,7 +1106,9 @@ async function renderCue(t = currentTime()) {
   bindJapanesePunctuation(line);
   $("subtitles").replaceChildren(line);
   const next = cues[i + 1]?.text;
-  if (next && !pendingAnalysis.size) void analyze(next).catch(() => {});
+  if (next && !analysisCache.has(next) && !nextCueAnalysis) {
+    nextCueAnalysis = analyze(next).catch(() => {}).finally(() => { nextCueAnalysis = null; });
+  }
 }
 function positionLookup() {
   const card = $("lookup");
@@ -1155,8 +1156,12 @@ document.addEventListener("scroll", event => {
 window.visualViewport?.addEventListener("resize", scheduleLookupPosition);
 window.visualViewport?.addEventListener("scroll", scheduleLookupPosition);
 window.addEventListener("blur", () => { if (selected && !lookupPinned) closeLookup(); });
-function scheduleLookupLeave() {
+function cancelLookupHover() {
+  clearTimeout(hoverWarmTimer);
   clearTimeout(hoverTimer);
+}
+function scheduleLookupLeave() {
+  cancelLookupHover();
   if (!selected || lookupPinned || leaveTimer) return;
   leaveTimer = setTimeout(() => { leaveTimer = null; closeLookup(); }, 200);
 }
@@ -1169,7 +1174,7 @@ document.addEventListener("pointerout", event => { if (!event.relatedTarget) sch
 document.addEventListener("focusin", event => { if (selected && !lookupPinned && !event.target.closest?.("#lookup, .word")) closeLookup(); });
 document.documentElement.addEventListener("mouseleave", scheduleLookupLeave);
 function closeLookup(resume = true) {
-  clearTimeout(hoverTimer);
+  cancelLookupHover();
   clearTimeout(leaveTimer); leaveTimer = null;
   $("lookup").classList.remove("show");
   selected = null;
@@ -1215,7 +1220,7 @@ for (const [id, direction, icon] of [["previousWord", -1, "previous"], ["nextWor
 }
 async function openLookup(token, pinned = false, anchor = null) {
   if (!token || (anchor && !anchor.isConnected)) return;
-  clearTimeout(hoverTimer);
+  cancelLookupHover();
   lookupAnchor = anchor || lookupAnchor;
   clearTimeout(leaveTimer); leaveTimer = null;
   if (selected === token) { positionLookup(); return; }
@@ -1230,6 +1235,7 @@ async function openLookup(token, pinned = false, anchor = null) {
   }
   lookupPinned = pinned;
   selected = token;
+  const definitions = dictionaryFor(token);
   const revision = ++lookupRevision;
   $("phraseMeaning").hidden = true;
   $("learningFeedback").hidden = true;
@@ -1273,9 +1279,10 @@ async function openLookup(token, pinned = false, anchor = null) {
       before: cues.slice(Math.max(0, cueIndex - 3), cueIndex).map(c => c.text).join(" ").slice(-240),
       after: cues.slice(cueIndex + 1, cueIndex + 9).map(c => c.text).join(" ").slice(0, 240),
     };
-    void api("immersion/phrase-context", context).then(data => {
+    const phraseKey = JSON.stringify([context.sentence, context.start, context.end]);
+    void cachedRequest(phraseCache, pendingPhrase, phraseKey, () => api("immersion/phrase-context", context)).then(data => {
       if (revision !== lookupRevision || !data.phrases?.length) return;
-      const phrase = data.phrases[0], gloss = phrase.definitions?.[0] || phrase.senses[0]?.english_definitions.join("; ");
+      const phrase = data.phrases[0], gloss = phrase.definitions?.[0] || phrase.senses?.[0]?.english_definitions.join("; ");
       if (!gloss) return;
       lookupMeaning = phrase.form + ": " + gloss;
       $("phraseMeaning").replaceChildren(el("small", "Expression", "hint"), el("strong", phrase.form), el("p", gloss));
@@ -1287,7 +1294,7 @@ async function openLookup(token, pinned = false, anchor = null) {
 
   }
   try {
-    const data = await dictionaryFor(token);
+    const data = await definitions;
     if (revision !== lookupRevision) return;
     lookupEntries = data.data || [];
     $("saveWord").disabled = !lookupEntries.length;
@@ -1299,14 +1306,13 @@ async function openLookup(token, pinned = false, anchor = null) {
   }
 }
 const contextCache = new Map(), pendingContext = new Map();
+const phraseCache = new Map(), pendingPhrase = new Map();
+function clearLexicalCaches() {
+  for (const cache of [analysisCache, pendingAnalysis, dictionaryCache, pendingDictionary, contextCache, pendingContext, phraseCache, pendingPhrase]) cache.clear();
+}
 async function contextFor(context) {
-  const key=JSON.stringify(context);
-  if(contextCache.has(key)) return contextCache.get(key);
-  if(!pendingContext.has(key)) pendingContext.set(key,api("immersion/context-meaning",context).then(value=>{
-    if(["ready","unclear"].includes(value.status)) cacheSet(contextCache,key,value,200);
-    return value;
-  }).finally(()=>pendingContext.delete(key)));
-  return pendingContext.get(key);
+  return cachedRequest(contextCache, pendingContext, JSON.stringify(context), () => api("immersion/context-meaning", context),
+    value => ["ready", "unclear"].includes(value.status));
 }
 async function explainContext(revision, context, attempts = 0) {
   try {
@@ -2011,7 +2017,7 @@ function renderSetupSettings(body) {
       dictionary.disabled = [states.dependencies, states.dictionary].some(state => ["queued", "preparing"].includes(state.status));
       context.disabled = ["queued", "preparing"].includes(states.context.status);
       if (states.dictionary.status === "ready") {
-        if (dictionaryWasPending) { analysisCache.clear(); dictionaryCache.clear(); cueIndex = -1; void renderCue(); }
+        if (dictionaryWasPending) { clearLexicalCaches(); cueIndex = -1; void renderCue(); }
       }
       dictionaryWasPending = states.dictionary.status !== "ready";
       if (body.isConnected && $("panel").open && studyVisible() && (feature || Object.values(states).some(state => ["queued", "preparing"].includes(state.status))))
@@ -2047,7 +2053,7 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
               await new Promise(resolve=>setTimeout(resolve,1000)); data=await api("desktop/dictionary-update");
             }
             if (data.status === "error") throw Error(data.error);
-            analysisCache.clear();dictionaryCache.clear();contextCache.clear();cueIndex=-1;void renderCue();
+            clearLexicalCaches();cueIndex=-1;void renderCue();
             dictionaryStatus.textContent="Installed: " + data.current;dictionaryUpdate.textContent="Dictionary updated";
           } catch(error) {dictionaryStatus.textContent=error.message;dictionaryUpdate.disabled=false;}
         };
@@ -2074,7 +2080,7 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
         await new Promise(resolve=>setTimeout(resolve,1000));data=await api("desktop/dictionary-update");
       }
       if(data.status==="error")throw Error(data.error);
-      closeLookup(false);analysisCache.clear();dictionaryCache.clear();contextCache.clear();cueIndex=-1;void renderCue();
+      closeLookup(false);clearLexicalCaches();cueIndex=-1;void renderCue();
       showSettings();
     }catch(error){dictionaryStatus.textContent=error.message;languageSelect.disabled=false;dictionaryUpdate.disabled=false;}
   };

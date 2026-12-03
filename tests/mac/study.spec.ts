@@ -4,6 +4,40 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+test("subtitle warmup keeps lookup requests focused and renders prefetched words synchronously", async ({ page }) => {
+  const dictionaryRequests: string[] = [];
+  let phraseRequests = 0;
+  await page.route("**/api/immersion/dictionary?*", route => {
+    dictionaryRequests.push(new URL(route.request().url()).searchParams.get("word")!);
+    return route.fulfill({ json: { data: [{ definitions: ["study"] }] } });
+  });
+  await page.route("**/api/immersion/phrase-context?*", route => {
+    phraseRequests++;
+    return route.fulfill({ json: { phrases: [] } });
+  });
+  await page.goto("/");
+  await page.evaluate(() => window.eval(`
+    youtube={getCurrentTime:()=>window.__captionTime,getPlayerState:()=>2}; window.__captionTime=1;
+    cues=[{start:0,end:3,text:'猫が眠った。'},{start:3,end:6,text:'日本語を勉強します。'}];
+    void renderCue();
+  `));
+  await expect.poll(() => page.evaluate(() => window.eval("analysisCache.has('日本語を勉強します。')"))).toBe(true);
+  expect(await page.evaluate(() => window.eval(`
+    window.__captionTime=4; void renderCue();
+    !!document.querySelector('#subtitles .word[data-lemma="勉強する"]') || !!document.querySelector('#subtitles .word[data-lemma="勉強"]');
+  `))).toBe(true);
+  expect(dictionaryRequests).toEqual([]);
+  const word = page.getByRole("button", { name: /^Look up 勉強/ });
+  await word.hover();
+  await expect(page.locator("#definitions")).toHaveText("study");
+  await expect.poll(() => phraseRequests).toBe(1);
+  await page.keyboard.press("Escape");
+  await word.press("Enter");
+  await expect(page.locator("#definitions")).toHaveText("study");
+  expect(dictionaryRequests).toHaveLength(1);
+  expect(phraseRequests).toBe(1);
+});
+
 test("lookup stays under a stationary cursor and playback skips redundant control writes", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.eval(`

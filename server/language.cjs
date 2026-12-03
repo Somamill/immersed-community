@@ -71,10 +71,10 @@ function dictionaryEntry(entry, tags, preferred = '', preferredReading = '') {
   const match = atlas.lookup(preferred || kanji || entry.kanji[0]?.text || readings[0]?.text, preferredReading || readings[0]?.text)[0];
   return match ? atlas.entry(match, result) : result;
 }
-const lookupCache=new Map(),analysisCache=new Map();
+const lookupCache=new Map(),analysisCache=new Map(),rawTokenCache=new Map(),phraseCache=new Map();
 function remember(cache,key,run,max=600){
   if(cache.has(key)){const value=cache.get(key);cache.delete(key);cache.set(key,value);return value;}
-  const value=Promise.resolve().then(run).catch(error=>{cache.delete(key);throw error;});cache.set(key,value);if(cache.size>max)cache.delete(cache.keys().next().value);return value;
+  const value=Promise.resolve().then(run).catch(error=>{if(cache.get(key)===value)cache.delete(key);throw error;});cache.set(key,value);if(cache.size>max)cache.delete(cache.keys().next().value);return value;
 }
 function lookup(word,options={}){return remember(lookupCache,JSON.stringify([word.normalize('NFKC').trim(),options.pos,options.proper,options.reading]),()=>lookupUncached(word,options));}
 function honorificBase(word,index){
@@ -213,7 +213,7 @@ const patterns = [ ['について', 'about / concerning'], ['として', 'as / i
 function analyze(text,grouped=true){return remember(analysisCache,JSON.stringify([text,grouped]),()=>analyzeUncached(text,grouped));}
 async function analyzeUncached(text, grouped = true) {
   const { index, tokenizer, stems, spoken } = await initialize();
-  const raw = tokenizer.tokenize(text);
+  const raw = await remember(rawTokenCache,text,()=>tokenizer.tokenize(text),200);
   let offset = 0;
   const tokens = raw.map(t => {
     const start = text.indexOf(t.surface_form, offset);
@@ -397,7 +397,10 @@ const spokenPhraseGlosses = {
 
 // Exact dictionary-attested expressions around a selected span, including
 // ambiguous te-form stems (通っ may be 通る, 通う, or 通つ). Never alter captions.
-async function contextPhrases(sentence, start, end) {
+function contextPhrases(sentence, start, end) {
+  return remember(phraseCache,JSON.stringify([sentence,start,end]),()=>contextPhrasesUncached(sentence,start,end),250);
+}
+async function contextPhrasesUncached(sentence, start, end) {
   // Keep colloquial glosses separate from dictionary entries and vocabulary state.
   for (const match of sentence.matchAll(/即(?:バレ|アウト)(?!\p{Script=Katakana}|ー)/gu)) {
     if (match.index <= start && match.index + match[0].length >= end) {
@@ -410,7 +413,7 @@ async function contextPhrases(sentence, start, end) {
     }
   }
   const { index, tags, tokenizer, spoken } = await initialize();
-  const raw = tokenizer.tokenize(sentence);
+  const raw = await remember(rawTokenCache,sentence,()=>tokenizer.tokenize(sentence),200);
   let offset = 0;
   const tokens = raw.map(t => {
     const begin = sentence.indexOf(t.surface_form, offset);
@@ -455,5 +458,5 @@ async function contextPhrases(sentence, start, end) {
   }
   return [...results.values()].sort((a, b) => b.form.length - a.form.length).slice(0, 3);
 }
-function refreshDictionary() { atlas.reload(); lookupCache.clear(); analysisCache.clear(); searchCache.clear(); }
+function refreshDictionary() { atlas.reload(); lookupCache.clear(); analysisCache.clear(); phraseCache.clear(); searchCache.clear(); }
 module.exports = { refreshDictionary, initialize, lookup, search, analyze, homophones, contextPhrases };
