@@ -1275,10 +1275,10 @@ html[data-dot-theme] body button.understanding { background: transparent; border
   padding: 26px 16px 8px; margin: 0; pointer-events: none;
 }
 .youtubeFullscreen .fullscreenStudy .line { pointer-events: auto; }
-.youtubeFullscreen .fullscreenStudy .controls { position: absolute; top: 6px; max-width: calc(100% - 112px); flex-wrap: wrap; justify-content: center; }
+.youtubeFullscreen .fullscreenStudy :is(.controls, .speechProgress) { display: none; }
 .youtubeFullscreen .exitVideoFullscreen { top: calc(100% - var(--study-height) + 8px); }
 .youtubeFullscreen .fullscreenWake { height: var(--study-height); }
-.youtubeFullscreen.lookupExpanded .controls, .youtubeFullscreen.lookupExpanded .exitVideoFullscreen { visibility: hidden; }
+.youtubeFullscreen.lookupExpanded .exitVideoFullscreen { visibility: hidden; }
 
 .ankiPreview:not(:empty) { display: grid; gap: 8px; margin: 12px 0; }
 .ankiPreview p { white-space: pre-wrap; overflow-wrap: anywhere; }

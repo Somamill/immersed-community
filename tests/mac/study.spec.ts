@@ -85,7 +85,7 @@ test("logo returns home and YouTube fullscreen keeps outlined subtitles centered
   expect(player!.width).toBeCloseTo(study!.width, 0);
   expect(player!.y + player!.height).toBeLessThanOrEqual(study!.y + 1);
   expect(caption!.x + caption!.width / 2).toBeCloseTo(player!.x + player!.width / 2, 0);
-  await expect(page.locator("#controls")).toHaveCSS("opacity", "0");
+  await expect(page.locator("#controls")).toBeHidden();
   await page.getByRole("button", {name:"Look up 転花", exact:true}).press("Enter");
   await expect(page.locator("#definitions")).toContainText("may be a name or a term coined for the video");
   const [expandedPlayer, lookup, sameCaption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#lookup").boundingBox(), line.boundingBox()]);
