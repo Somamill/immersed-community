@@ -25,3 +25,11 @@ test('independent repeated phrases do not collapse into one reading block',()=>{
  const reading=parseYouTubeCaptions({events:[{tStartMs:1000,dDurationMs:1000,segs:[{utf8:'はい'}]},{tStartMs:2000,dDurationMs:1000,segs:[{utf8:'はいどうぞ'}]}]});
  assert.equal(reading.length,2);
 });
+test('missing durations retain timed words past the default three-second end', () => {
+ const events = [
+  {tStartMs:1000,wWinId:1,segs:[{utf8:'いいこと'},{utf8:'半分',tOffsetMs:4200}]},
+  {tStartMs:5600,wWinId:1,segs:[]},
+ ];
+ const [cue] = parseYouTubeCaptions({events});
+ assert.deepEqual(cue, {start:1,end:5.6,text:'いいこと半分',hardEnd:true,sentenceStart:1});
+});

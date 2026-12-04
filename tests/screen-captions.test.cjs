@@ -19,6 +19,20 @@ test('matching tolerates caption line breaks but rejects missing or oversized te
   assert.equal(await matchScreenCaption('文章', ['長'.repeat(301)]), null);
   assert.equal(await matchScreenCaption('文章', null), null);
 });
+test('long creator captions recover an interior cue only with shared text on both sides of the error', async () => {
+  const analysis = await matchScreenCaption('一番最後まで文政できなかった', [
+    '最後まで居残って一番最後まで分析できなかったんです',
+  ]);
+  assert.equal(analysis?.text, '一番最後まで分析できなかったんです');
+  assert.equal(analysis?.method, 'anchored-caption-span');
+  const concreteness = await matchScreenCaption('抽象性が高い方からその武将背が高い子', [
+    '学問って抽象性が高い方から具象性が高い方まで', 'さまざまなレベルがあると思うんですけど',
+  ]);
+  assert.equal(concreteness?.text, '抽象性が高い方から具象性が高い方まで');
+  assert.equal(await matchScreenCaption('抽象性が高い方からその武将背が高い子', [
+    '学問って抽象性が高い方から社会の仕組みを考えます',
+  ]), null);
+});
 test('quoted dictionary compounds recover severe spelling errors only with shared acoustic evidence',async()=>{
  const raw='スループを国為発用っていう本とかで';
  const result=await matchScreenCaption(raw,['それこそ『ルポ 国威発揚』という本で']);

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { analyze, lookup, search } = require('../server/language.cjs');
+const { analyze, contextPhrases, lookup, search } = require('../server/language.cjs');
 test('unlisted honorific nouns resolve to dictionary bases without stripping ordinary words',async()=>{
   for(const [surface,base,meaning] of [['お便り','便り',/letter|correspondence/],['お考え','考え',/thought|opinion/],['御手紙','手紙',/letter/]]){
     const tokens=await analyze(surface+'について話す。');
@@ -318,4 +318,38 @@ test('attested short suru expressions preserve the source and normalize the dict
   const tokens=await analyze(text);assert.equal(tokens.length,1);assert.equal(tokens[0].text,text);assert.equal(tokens[0].lemma,'無に帰する');
   assert.ok((await lookup(text)).some(e=>e.senses.some(s=>s.english_definitions.includes('to come to nothing'))));
  }
+});
+
+test('colloquial 即 expressions are available from either part of the subtitle', async () => {
+ const text = '即バレ\u00a0即アウト';
+ for (const [start, end, form] of [[0,1,'即バレ'], [1,3,'即バレ'], [4,5,'即アウト'], [5,8,'即アウト']]) {
+  const [phrase] = await contextPhrases(text, start, end);
+  assert.equal(phrase.form, form);
+  assert.ok(phrase.definitions[0]);
+ }
+ assert.ok(!(await contextPhrases('即アウトレット', 1, 4)).some(phrase => phrase.form === '即アウト'));
+});
+
+test('dictionary-backed compound adjectives retain the spelling and inflection in captions', async () => {
+ for (const [text, lemma] of [['じじ臭い','じじ臭い'],['ジジ臭かった','ジジ臭い'],['爺臭く','爺臭い'],['子供っぽかった','子供っぽい']]) {
+  const [token] = await analyze(text);
+  assert.equal(token.text,text);
+  assert.equal(token.lemma,lemma);
+  assert.equal(token.pos,'adjective');
+ }
+ assert.equal((await analyze('椅子が臭い')).some(token => token.text === '椅子が臭い'),false);
+ const [phrase] = await contextPhrases('その言葉に触れて元気が出た。', 5, 8);
+ assert.equal(phrase.form, '言葉に触れる');
+});
+
+test('unlisted quoted kanji terms have one lookup target and no invented reading', async () => {
+ for (const [caption, term] of [['“転花\u00a0”技術','転花'],['「霊花」','霊花'],['“霊花','霊花']]) {
+  const tokens = await analyze(caption);
+  assert.equal(tokens.map(token => token.text).join(''),caption);
+  const match = tokens.find(token => token.text === term);
+  assert.equal(match?.quotedTerm,true);
+  assert.equal(match.lemma,term);
+  assert.equal(match.reading,'');
+ }
+ assert.ok(!(await analyze('「政治」')).some(token => token.quotedTerm));
 });

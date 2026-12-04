@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "Somamill/dot-brand-kit",
-  "commit": "6a17e6c7306037674230bf7c08597c5958f2199b",
-  "policyVersion": 24,
+  "commit": "062e4b8f2489bdc1ad60e4df278f5c538c41beea",
+  "policyVersion": 26,
   "files": {
     "AGENT_DEVELOPMENT.md": "8e114443567bcc50b6638ddd3ebc3a12d708078b9dcf7e1415cd4019b2f5f765",
     "TOOL_CATALOG.md": "f50c3be268bfb0882ca39c13d1eee4a4455d88677e9132bf7d28327467851b7a",
     "LOCALIZATION.md": "b262f825ec91fff7b8fdabf38050942e00372b803b025670b89011c793755475",
-    "APP_STORE_PLAYBOOK.md": "a4c3fbfcf25c6af71b19cb15f219961504103eab0c5fd86ab189ef6525d22286",
+    "APP_STORE_PLAYBOOK.md": "bbde0b18aaae48828bae772b9006812ec0d8d04b553fbaf8761a602d72e26c15",
     "TREND_RESEARCH.md": "f9c8cdeed421e42951b112256ac8a11006be525af0ddf398c4f4faf19b6ec8cf",
     "LANGUAGES.json": "18aa5b53e1d48f860077db279378d71146a1d6dd9944a4e9d1ecfeb9ab9d7aa3"
   }

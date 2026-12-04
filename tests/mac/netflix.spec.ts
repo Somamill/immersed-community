@@ -1,6 +1,23 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 
+test('Netflix matches repeated caption text at the current time and rebuilds the index on track changes', async ({page}) => {
+  await page.addInitScript(() => { (window as any).webkit = {messageHandlers:{immersed:{postMessage(){}}}}; });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Netflix',exact:true}).click();
+  const indexes = await page.evaluate(() => window.eval(`
+    const emitCaption = window.immersedNetflixEvent;
+    emitCaption({event:'state',id:'123',time:30,paused:true});
+    emitCaption({event:'cues',language:'ja',cues:[{start:1,end:3,text:'日本 語'},{start:29,end:32,text:'日本語'}]});
+    emitCaption({event:'line',id:'123',text:'日本語',time:30});
+    const beforeTrackChange = netflix.visibleIndex;
+    emitCaption({event:'cues',language:'ja',cues:[{start:29,end:32,text:'日本語'}]});
+    [beforeTrackChange,netflix.visibleIndex];
+  `));
+  expect(indexes).toEqual([1,0]);
+  await expect(page.getByRole('button',{name:'Look up 日本語',exact:true})).toBeVisible();
+});
+
 const caption = `<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xml:lang="ja" ttp:tickRate="10000000"><body><div><p begin="10000000t" end="30000000t">政治について<br/>話します。</p><p begin="30000000t" dur="2s"><span>国威発揚</span>という本。</p></div></body></tt>`;
 
 test('Netflix caption formats preserve kanji and accurate original timing', async ({page}) => {
@@ -150,6 +167,56 @@ test('Netflix fullscreen keeps lookup available and hides browsing and transport
   await page.keyboard.press('Escape');await expect(page.locator('#lookup')).not.toHaveClass(/show/);
   await page.keyboard.press('Escape');
   expect(await page.evaluate(()=>(window as any).__commands)).toContainEqual({action:'netflixFullscreen'});
+});
+
+test('Netflix fullscreen keeps the complete cue and the dictionary readable when the viewport expands', async ({page}) => {
+  await page.addInitScript(() => {
+    (window as any).__commands = [];
+    (window as any).webkit = {messageHandlers: {immersed: {postMessage: (command: object) => (window as any).__commands.push(command)}}};
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Netflix', exact: true}).click();
+  await page.evaluate(() => {
+    const event = (window as any).immersedNetflixEvent;
+    event({event: 'state', id: '123', time: 1, paused: true});
+    event({event: 'line', id: '123', time: 1, text: '山本がみんなの前で正々堂々と意見を伝えていた。'});
+  });
+  await page.getByRole('button', {name: 'Look up 正々堂々', exact: true}).press('Enter');
+  await page.evaluate(() => (window as any).immersedNetflixFullscreen(true));
+  expect(await page.evaluate(() => (window as any).__commands)).toContainEqual({action: 'netflixLookup', open: true});
+  await expect(page.locator('#definitions')).toContainText(/fair|square|ehrlich|fairness/i);
+  for (const height of [440, 620]) {
+    await page.setViewportSize({width: 520, height});
+    await expect.poll(async () => {
+      const card = await page.locator('#lookup').boundingBox();
+      const cue = await page.locator('#subtitles .line').boundingBox();
+      return cue!.y - (card!.y + card!.height);
+    }).toBeGreaterThanOrEqual(5);
+    await expect(page.locator('#definitions')).toBeInViewport({ratio: 0.2});
+    await expect(page.getByRole('button', {name: 'Save word', exact: true})).toBeEnabled();
+  }
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => (window as any).__commands)).toContainEqual({action: 'netflixLookup', open: false});
+});
+
+test('Netflix lookup explains both colloquial 即 expressions in the original cue', async ({page}) => {
+  await page.addInitScript(() => {
+    (window as any).webkit = {messageHandlers: {immersed: {postMessage() {}}}};
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Netflix', exact: true}).click();
+  await page.evaluate(() => {
+    const event = (window as any).immersedNetflixEvent;
+    event({event: 'state', id: '123', time: 1, paused: true});
+    event({event: 'line', id: '123', time: 1, text: '即バレ\u00a0即アウト'});
+  });
+  const expression = page.locator('#phraseMeaning');
+  await page.getByRole('button', {name: 'Look up バレ', exact: true}).press('Enter');
+  await expect(expression).toContainText('即バレ');
+  await expect(expression).toContainText('gets found out right away');
+  await page.getByRole('button', {name: 'Look up アウト', exact: true}).press('Enter');
+  await expect(expression).toContainText('即アウト');
+  await expect(expression).toContainText('immediately out');
 });
 
 test('Netflix DOM changes and playback-rate events are forwarded immediately, including fullscreen requests',async({page})=>{

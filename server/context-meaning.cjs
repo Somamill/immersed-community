@@ -75,7 +75,8 @@ async function contextMeaning(data) {
   const candidates = phrases.length ? phrases.filter(p=>p.form.length===phrases[0].form.length) : entries.slice(0,2);
   for (const entry of candidates) {
     const form = entry.matchedForm || entry.form || entry.japanese?.[0]?.word || entry.japanese?.[0]?.reading;
-    for (const sense of entry.senses.slice(0, 12)) for (const gloss of sense.english_definitions.slice(0, 4)) {
+    const glosses = entry.senses?.slice(0, 12).flatMap(sense => sense.english_definitions.slice(0, 4)) ?? entry.definitions ?? [];
+    for (const gloss of glosses) {
       const id = form + ':' + gloss;
       if (!seen.has(id) && choices.length < 48) { seen.add(id); choices.push({ index: choices.length, form, gloss }); }
     }
