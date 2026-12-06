@@ -1,5 +1,14 @@
 # Mac requirement coverage
 
+## Development roadmap
+
+- **Transcript recovery.** With an authorized, locally imported clip, switch videos while a transcript is pending. Return to the first clip offline and check cue alignment, pinned words and resume position. Repeat with a missing track. [Reliability tests](../tests/mac/reliability.spec.ts)
+- **Playback and request cost.** Reconcile the [fullscreen captions](https://github.com/Somamill/immersed-community/pull/11) and [rate-limit handling](https://github.com/Somamill/immersed-community/pull/10) candidates. Count requests after rapid source switches and while the study window is hidden. Verify captions remain readable in fullscreen and a delayed response only updates its original clip.
+- **Backup recovery.** Export and restore a small study library into a clean profile. Compare vocabulary, context and settings. Keep signed cross-device synchronization a separate milestone with a real two-device check.
+
+## Feature coverage
+
+
 | Requested behavior | Current implementation / limit |
 | --- | --- |
 | Full Apple Silicon Mac app, named immersed. | Compiled arm64 AppKit executable, native windows/menus/file dialogs, embedded WebKit. Homebrew runtime dependencies remain required. |
