@@ -13,3 +13,7 @@ The public landing page is `README.md`. Its Mac gallery uses scoped captures of 
 The Windows and Linux x64 preview archives use the same desktop Node service and renderer in the isolated Chromium window under `desktop/portable/`. They use system media tools and CPU speech recognition. Provider and MLX features specific to macOS remain in the native build. See `docs/WINDOWS-LINUX.md`.
 
 Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The renderer offers Find in subtitles on the current available transcript. A short server-side listing cache lets Discover reuse the same provider query while keeping local filters and language checks separate.
+
+## Home and Library navigation
+
+The Watch tab and wordmark provide the same return-to-Watch action. Re-selecting Watch returns to the top without replacing the current media.
