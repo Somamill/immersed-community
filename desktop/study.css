@@ -47,6 +47,22 @@ header {
   gap: 10px;
   min-width: 230px;
 }
+#watchHome {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+}
+#watchHome:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 .brand img {
   width: 39px;
   height: 39px;

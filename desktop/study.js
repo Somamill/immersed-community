@@ -2835,7 +2835,15 @@ $("openFile").onclick = () =>
     : $("fileInput").click();
 $("fileInput").onchange = () => void importMedia($("fileInput").files[0]);
 $("discoverButton").onclick = () => showDiscovery();
-$("watchButton").onclick = showWatch;
+function activateWatch() {
+  const alreadyWatching = !$("watchPage").hidden;
+  showWatch();
+  if (!alreadyWatching) return;
+  closeLookup();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+$("watchButton").onclick = activateWatch;
+$("watchHome").onclick = activateWatch;
 $("refreshDiscovery").onclick = () => void searchYouTube(discoveryQuery);
 $("libraryButton").onclick = showLibrary;
 $("wordsButton").onclick = showWords;

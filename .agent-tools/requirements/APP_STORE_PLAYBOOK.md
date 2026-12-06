@@ -2,7 +2,11 @@
 
 Policy v2 — researched 18 November 2026. Applies to registered dot. Store products. Independent projects maintain their own presentation policy. App Store optimization (ASO) means relevant discovery plus an honest, convincing product page; rankings or downloads are never guaranteed. Recheck Apple's linked requirements and the target app's live App Store Connect controls before each release: platform eligibility and upload specifications change.
 
+Apply the [Apple and Android product standard](CROSS_PLATFORM_STANDARD.md) to release readiness for design, localization, accessibility, identity and data recovery.
+
 ## 1. Release brief before assets or metadata
+
+Before preparing the release presentation, use [Product flow, character, and earned retention](PRODUCT_FLOW.md) and the app's product brief to check the first task, useful return, evidence freshness, and the match between Store claims and the real first session.
 
 Identify the App Store ID, bundle ID, platform, storefront/localization, selected build and source commit. Read the app's local marketing brief, Store-scope document, current listing and review messages. A repository version, archived metadata file or successful upload is not proof of what is live. Keep Store and community capabilities separate.
 
