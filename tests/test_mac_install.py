@@ -2,8 +2,10 @@ import importlib.util
 from pathlib import Path
 import plistlib
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("replace_app", Path(__file__).resolve().parents[1] / "desktop/replace-app.py")
 installer = importlib.util.module_from_spec(spec)
@@ -47,6 +49,17 @@ class InstallTests(unittest.TestCase):
         self.bundle(self.staged, "1.0.1")
         (self.final / "Contents/obsolete.txt").write_text("old")
         (self.folder / "library.txt").write_text("user data")
+        if sys.platform != "darwin":
+            # Only emulate inspection of the unsigned fixture. Keep the real rename
+            # and rollback operations, and reject any unexpected signing command.
+            process = patch.object(installer, "subprocess", wraps=subprocess)
+            self.addCleanup(process.stop)
+            process.start().run.side_effect = self.describe_unsigned_fixture
+
+    def describe_unsigned_fixture(self, command, *, capture_output):
+        self.assertEqual(command, [installer.CODESIGN, "-dv", "--verbose=4", str(self.final)])
+        self.assertTrue(capture_output)
+        return subprocess.CompletedProcess(command, 1, stdout=b"", stderr=b"code object is not signed")
 
     def bundle(self, folder, version):
         binary = folder / "Contents/MacOS/ImmersedMac"
@@ -84,10 +97,13 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(installer.metadata(self.final)["CFBundleVersion"], "1.0.0")
         self.assertTrue((self.final / "Contents/obsolete.txt").exists())
 
-    def test_wrong_bundle_identity_and_invalid_signature_leave_existing_app_alone(self):
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS codesign to verify a real bundle")
+    def test_invalid_signature_leaves_existing_app_alone(self):
         with self.assertRaises(subprocess.CalledProcessError):
             installer.replace(self.staged, self.final, "1.0.1", True)
         self.assertEqual(installer.metadata(self.final)["CFBundleVersion"], "1.0.0")
+
+    def test_wrong_bundle_identity_leaves_existing_app_alone(self):
         plist = self.final / "Contents/Info.plist"
         with plist.open("rb") as file:
             value = plistlib.load(file)

@@ -30,8 +30,11 @@
   });
   document.addEventListener('keydown', event => {
     if(event.ctrlKey||event.altKey||event.metaKey||event.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
-    if (!event.repeat && (event.key.toLowerCase() === 'f' || (event.key === 'Escape' && studyFullscreen))) {
-      event.preventDefault(); event.stopImmediatePropagation(); post({exitFullscreen: event.key === 'Escape'}); return;
+    if (event.key.toLowerCase() === 'f' || (event.key === 'Escape' && studyFullscreen)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) post({exitFullscreen: event.key === 'Escape'});
+      return;
     }
     const direction = ['ArrowLeft','j','J'].includes(event.key) ? -1 : ['ArrowRight','l','L'].includes(event.key) ? 1 : 0;
     if(!direction)return;

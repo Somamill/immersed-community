@@ -3015,7 +3015,7 @@ document.addEventListener("keydown", (e) => {
     !editing && !$("panel").open
   ) {
     e.preventDefault();
-    void toggleFullscreen().catch(() => {});
+    if (!e.repeat) void toggleFullscreen().catch(() => {});
     return;
   }
   if (e.key === "Escape") {
@@ -3042,7 +3042,7 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "Space" && e.target.closest?.("button, [role=button], summary")) return;
   if (e.code === "Space" || e.key.toLowerCase() === "k") {
     e.preventDefault();
-    $("play").click();
+    if (!e.repeat) $("play").click();
   } else if (e.key === "ArrowLeft") {
     e.preventDefault();
     skip(-1);

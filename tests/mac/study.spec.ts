@@ -96,7 +96,6 @@ test("logo returns home and YouTube fullscreen keeps outlined subtitles centered
   await page.getByRole("button", {name:"Back to Watch"}).press("Enter");
   await expect(page.locator("#watchPage")).toBeVisible();
   await expect(page.locator("#discovery")).toBeHidden();
-  await expect(page.locator("#watchPage")).toBeHidden();
 });
 
 test("long automatic captions stay readable and copy without ruby readings", async ({ page }) => {

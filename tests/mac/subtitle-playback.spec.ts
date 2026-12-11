@@ -104,9 +104,13 @@ test('Netflix video focus forwards R without interfering with edited text', asyn
   await page.addScriptTag({content:fs.readFileSync('desktop/netflix-bridge.js','utf8')});
   await page.keyboard.press('r');
   expect(await page.evaluate(() => (window as any).__events.filter((x:any)=>x.event==='shortcut').at(-1))).toEqual({event:'shortcut',command:'replay'});
+  await page.keyboard.down('f');
+  await page.keyboard.down('f');
+  await page.keyboard.up('f');
+  expect(await page.evaluate(() => (window as any).__events.filter((x:any)=>x.command==='fullscreen').length)).toBe(1);
   await page.getByRole('textbox').fill('r');
   await page.keyboard.press('r');
-  expect(await page.evaluate(() => (window as any).__events.filter((x:any)=>x.event==='shortcut').length)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__events.filter((x:any)=>x.event==='shortcut').length)).toBe(2);
 });
 
 test('Space activates a focused Settings button and text editing keeps playback keys', async ({page}) => {
@@ -141,4 +145,22 @@ test('dictionary meanings retain their first occurrence and expand with Space', 
   await more.focus();
   await page.keyboard.press('Space');
   await expect(entries.locator('.dictionarySense:visible p')).toHaveText(['one','two','three','four']);
+});
+
+test('holding a playback toggle performs one action per physical key press', async ({page}) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    const button = document.getElementById('play')!;
+    button.dataset.activations = '0';
+    button.addEventListener('click', () => {
+      button.dataset.activations = String(Number(button.dataset.activations) + 1);
+    });
+  });
+  for (const key of ['k', 'Space']) {
+    await page.keyboard.down(key);
+    await page.keyboard.down(key);
+    await page.keyboard.down(key);
+    await page.keyboard.up(key);
+  }
+  await expect(page.locator('#play')).toHaveAttribute('data-activations', '2');
 });
