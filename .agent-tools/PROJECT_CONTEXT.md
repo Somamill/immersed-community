@@ -19,3 +19,5 @@ Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The render
 The Watch tab and wordmark provide the same return-to-Watch action. Re-selecting Watch returns to the top without replacing the current media.
 
 Renderer playback shortcuts respect composition, text editing and native Space activation on focused buttons.
+
+The localhost API distinguishes yt-dlp verification and HTTP 429 errors from recognition failures. Keep complete subprocess diagnostics internal. A blocked YouTube subtitle request keeps any usable captions and backs off without immediately requesting audio from the same provider.
