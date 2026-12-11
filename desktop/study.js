@@ -1239,6 +1239,7 @@ function pauseForLookup() {
 }
 const wordTokens = new WeakMap();
 function navigateWord(direction) {
+  if (selected && !lookupCue && !lookupAnchor) return;
   const words = [...$("subtitles").querySelectorAll(".word")];
   const index = words.indexOf(lookupAnchor);
   const target = words[index < 0 ? (direction < 0 ? words.length - 1 : 0) : index + direction];
@@ -1254,10 +1255,10 @@ for (const [id, direction, icon] of [["previousWord", -1, "previous"], ["nextWor
   $(id).setAttribute("aria-keyshortcuts", direction < 0 ? "Alt+ArrowLeft" : "Alt+ArrowRight");
   $(id).onclick = () => navigateWord(direction);
 }
-async function openLookup(token, pinned = false, anchor = null) {
+async function openLookup(token, pinned = false, anchor = null, searchEntry = null) {
   if (!token || (anchor && !anchor.isConnected)) return;
   cancelLookupHover();
-  lookupAnchor = anchor || lookupAnchor;
+  lookupAnchor = searchEntry ? null : anchor || lookupAnchor;
   clearTimeout(leaveTimer); leaveTimer = null;
   if (selected === token) {
     if (pinned && !lookupPinned) {
@@ -1278,11 +1279,11 @@ async function openLookup(token, pinned = false, anchor = null) {
   }
   lookupPinned = pinned;
   selected = token;
-  const definitions = dictionaryFor(token);
+  const definitions = searchEntry ? { data: [searchEntry] } : dictionaryFor(token);
   const revision = ++lookupRevision;
   $("phraseMeaning").hidden = true;
   $("learningFeedback").hidden = true;
-  lookupCue = renderedCue || cues[cueIndex];
+  lookupCue = searchEntry ? null : renderedCue || cues[cueIndex];
   if (netflix && document.body.classList.contains("netflixFocus")) setNetflixLookupExpanded(true);
   decorateButton($("saveWord"), "Save word", "save");
   lookupEntries = [];
@@ -1350,8 +1351,12 @@ async function openLookup(token, pinned = false, anchor = null) {
 }
 const contextCache = new Map(), pendingContext = new Map();
 const phraseCache = new Map(), pendingPhrase = new Map();
-function clearLexicalCaches() {
+function refreshStudyDictionary() {
   for (const cache of [analysisCache, pendingAnalysis, dictionaryCache, pendingDictionary, contextCache, pendingContext, phraseCache, pendingPhrase]) cache.clear();
+  if (selected) closeLookup(false);
+  renderGeneration++;
+  cueIndex = -1;
+  void renderCue();
 }
 async function contextFor(context) {
   return cachedRequest(contextCache, pendingContext, JSON.stringify(context), () => api("immersion/context-meaning", context),
@@ -1826,8 +1831,7 @@ function showWords() {
         return;
       results.replaceChildren();
       for (const entry of (data.data || []).slice(0, 12)) {
-        const j = entry.japanese?.[0] || {},
-          title = [j.word, j.reading].filter(Boolean).join(" · ");
+        const j = entry.japanese?.[0] || {};
         const result = button("", () => {
           closePanel();
           void openLookup(
@@ -1838,13 +1842,17 @@ function showWords() {
               grammar: [],
               pos: "",
             },
-            true,
+            true, null, entry,
           );
         });
         result.className = "dictionaryResult";
-        result.setAttribute("aria-label", title);
+        const heading = el("span", null, "dictionaryHeading");
+        heading.lang = "ja";
+        heading.append(el("strong", j.word || j.reading || ""));
+        if (j.word && j.reading && j.reading !== j.word)
+          heading.append(el("span", j.reading, "dictionaryReading"));
         result.append(
-          el("strong", title),
+          heading,
           el(
             "small",
             entry.definitions?.[0] || entry.senses?.[0]?.english_definitions?.slice(0, 2).join("; ") ||
@@ -2066,7 +2074,7 @@ function renderSetupSettings(body) {
       dictionary.disabled = [states.dependencies, states.dictionary].some(state => ["queued", "preparing"].includes(state.status));
       context.disabled = ["queued", "preparing"].includes(states.context.status);
       if (states.dictionary.status === "ready") {
-        if (dictionaryWasPending) { clearLexicalCaches(); cueIndex = -1; void renderCue(); }
+        if (dictionaryWasPending) refreshStudyDictionary();
       }
       dictionaryWasPending = states.dictionary.status !== "ready";
       if (body.isConnected && $("panel").open && studyVisible() && (feature || Object.values(states).some(state => ["queued", "preparing"].includes(state.status))))
@@ -2102,7 +2110,7 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
               await new Promise(resolve=>setTimeout(resolve,1000)); data=await api("desktop/dictionary-update");
             }
             if (data.status === "error") throw Error(data.error);
-            clearLexicalCaches();cueIndex=-1;void renderCue();
+            refreshStudyDictionary();
             dictionaryStatus.textContent="Installed: " + data.current;dictionaryUpdate.textContent="Dictionary updated";
           } catch(error) {dictionaryStatus.textContent=error.message;dictionaryUpdate.disabled=false;}
         };
@@ -2129,7 +2137,7 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
         await new Promise(resolve=>setTimeout(resolve,1000));data=await api("desktop/dictionary-update");
       }
       if(data.status==="error")throw Error(data.error);
-      closeLookup(false);clearLexicalCaches();cueIndex=-1;void renderCue();
+      refreshStudyDictionary();
       showSettings();
     }catch(error){dictionaryStatus.textContent=error.message;languageSelect.disabled=false;dictionaryUpdate.disabled=false;}
   };

@@ -134,6 +134,12 @@ The model is loaded on demand, cached exact-context rankings are reused, and the
 
 Model: [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507), Apache 2.0. [MLX checkpoint](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit), pinned revision `50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b`.
 
+## Words and dictionary search
+
+In **Words**, search results show the headword, reading and first meaning. Select the meaning you want when two entries share the same spelling. [Words search in the desktop reader](images/words-search.webp)
+
+Concurrent reverse searches scan the requested English terms in short batches so playback requests can continue.
+
 ## Subtitle navigation and on-screen captions
 
 Press Space to activate a focused toolbar button or expand **More meanings** in a dictionary entry. Repeated definitions appear once, in dictionary order. While editing text, playback shortcuts leave keystrokes with the editor.

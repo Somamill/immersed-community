@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { setImmediate: yieldToEventLoop } = require('node:timers/promises');
 const kuromoji = require('kuromoji');
 const names = require('./names.cjs');
 const { grammarEntry } = require('./grammar.cjs');
@@ -144,35 +145,70 @@ async function lookupUncached(word, options = {}) {
   matches.sort((a,b)=>Number(fitsPOS(b.entry))-Number(fitsPOS(a.entry))||Number(!!matchingReading(b.entry))-Number(!!matchingReading(a.entry)));
   const seen=new Set();
   const general=matches.filter(x=>!seen.has(x.entry.id)&&seen.add(x.entry.id)).slice(0,5).map(({entry,lemma,by})=>({...dictionaryEntry(entry,tags,lemma,matchingReading(entry)),matchedBy:by,matchedForm:lemma}));
-  const direct = atlas.lookup(word, requestedReading).filter(row => row.score >= 0).slice(0,5).map(row => {
-    const legacy = general.find(entry => entry.japanese.some(j => !row.reading || j.reading === row.reading));
-    return {...atlas.entry(row, legacy), matchedBy:'exact', matchedForm:word};
-  });
-  const preferred = general.length ? [...general, ...direct.filter(entry => !general.some(other => other.slug === entry.slug))] : direct;
+  // A row paired with a JMdict hit inherits that hit's slug and is already
+  // represented in general. Skip its pitch, frequency and gloss work.
+  const direct = atlas.lookup(word, requestedReading).filter(row => row.score >= 0).slice(0,5)
+    .filter(row => !general.some(entry => entry.japanese.some(j => !row.reading || j.reading === row.reading)))
+    .map(row => ({...atlas.entry(row), matchedBy:'exact', matchedForm:word}));
+  const preferred = [...general, ...direct.filter(entry => !general.some(other => other.slug === entry.slug))];
   const named = options.proper || !preferred.length ? names.lookup(word, options.reading) : [];
   return options.proper ? [...named, ...preferred] : [...preferred, ...named];
 }
-// Index the requested English terms together. The first German search can then
-// return Atlas matches without constructing postings for every word in JMdict.
-function englishEntriesFor(words, terms) {
-  const missing = new Map(terms.filter(term => !englishMatches.has(term)).map(term => [term, new Set()]));
-  if (missing.size) {
-    // Terms contain only ASCII letters/digits. Include non-ASCII glosses here
-    // because normalization can match an accented or compatibility character.
-    const candidate = new RegExp([...missing.keys(), '[^\\x00-\\x7f]'].join('|'), 'i');
-    for (const entry of words) {
-      for (const sense of entry.sense) {
-        for (const gloss of sense.gloss) {
-          if (gloss.lang !== 'eng' || !candidate.test(gloss.text)) continue;
-          for (const term of englishTerms(gloss.text)) missing.get(term)?.add(entry);
-        }
+// Concurrent reverse searches share requested terms, including requests that
+// arrive while another scan is yielding to playback and other local requests.
+const pendingEnglish = new Map();
+let nextEnglishBatch;
+let previousEnglishScan = Promise.resolve();
+async function scanEnglishTerms(words, postings) {
+  // Terms contain only ASCII letters/digits. Also inspect non-ASCII glosses
+  // because accent and compatibility normalization can match those terms.
+  const candidate = new RegExp([...postings.keys(), '[^\\x00-\\x7f]'].join('|'), 'i');
+  let deadline = performance.now() + 8;
+  for (let i = 0; i < words.length; i++) {
+    for (const sense of words[i].sense) {
+      for (const gloss of sense.gloss) {
+        if (gloss.lang !== 'eng' || !candidate.test(gloss.text)) continue;
+        for (const term of englishTerms(gloss.text)) postings.get(term)?.add(words[i]);
       }
     }
-    for (const [term, entries] of missing) englishMatches.set(term, entries);
+    if (i % 128 === 0 && performance.now() >= deadline) {
+      await yieldToEventLoop();
+      deadline = performance.now() + 8;
+    }
   }
-  const lists = terms.map(term => englishMatches.get(term));
-  while (englishMatches.size > 128) englishMatches.delete(englishMatches.keys().next().value);
-  return lists;
+}
+function queueEnglishScan(words) {
+  if (nextEnglishBatch) return nextEnglishBatch;
+  const postings = new Map();
+  const done = previousEnglishScan.then(async () => {
+    // Collect searches from this event-loop turn before fixing the term list.
+    await yieldToEventLoop();
+    nextEnglishBatch = undefined;
+    try {
+      await scanEnglishTerms(words, postings);
+      for (const [term, entries] of postings) englishMatches.set(term, entries);
+      while (englishMatches.size > 128) englishMatches.delete(englishMatches.keys().next().value);
+    } finally {
+      for (const term of postings.keys()) pendingEnglish.delete(term);
+    }
+  });
+  // Let a failed scan reject its callers while keeping the next scan available.
+  previousEnglishScan = done.catch(() => {});
+  nextEnglishBatch = { postings, done };
+  return nextEnglishBatch;
+}
+function englishEntriesFor(words, terms) {
+  const lists = terms.map(term => {
+    if (englishMatches.has(term)) return englishMatches.get(term);
+    if (pendingEnglish.has(term)) return pendingEnglish.get(term);
+    const batch = queueEnglishScan(words);
+    const entries = new Set();
+    batch.postings.set(term, entries);
+    const result = batch.done.then(() => entries);
+    pendingEnglish.set(term, result);
+    return result;
+  });
+  return Promise.all(lists);
 }
 const searchCache = new Map();
 function search(query) {
@@ -182,15 +218,17 @@ async function searchUncached(query) {
   const text = query.normalize('NFKC').trim();
   if (!text || text.length > 120) return [];
   const { index, forms, words, tags } = await loadDictionary();
-  const atlasRows = atlas.search(text);
   if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) && !atlas.has(text)) {
     const tokens = await analyze(text);
     if (tokens.at(-1)?.pos === 'particle') return [];
   }
-  const atlasResults = atlasRows.map(row => {
-    const legacy = (index.get(row.word) || index.get(row.reading) || []).find(entry => !row.reading || entry.kana.some(k => k.text === row.reading));
-    return atlas.entry(row, legacy ? dictionaryEntry(legacy, tags, row.word, row.reading) : undefined);
-  });
+  // A missing reverse-index term uses up to 15 Atlas rows; mixed results use 10.
+  function atlasResults(limit) {
+    return atlas.search(text).slice(0, limit).map(row => {
+      const legacy = (index.get(row.word) || index.get(row.reading) || []).find(entry => !row.reading || entry.kana.some(k => k.text === row.reading));
+      return atlas.entry(row, legacy ? dictionaryEntry(legacy, tags, row.word, row.reading) : undefined);
+    });
+  }
   const japanese = /[ぁ-ヿ㐀-鿿々]/.test(text);
   const candidates = new Set();
   let phraseLemma = '';
@@ -212,8 +250,8 @@ async function searchUncached(query) {
   } else {
     const terms = [...new Set(englishTerms(text))];
     if (!terms.length) return [];
-    const lists = englishEntriesFor(words, terms);
-    if (lists.some(list => !list.size)) return [...atlasResults.slice(0,15), ...names.lookup(text)].slice(0,20);
+    const lists = await englishEntriesFor(words, terms);
+    if (lists.some(list => !list.size)) return [...atlasResults(15), ...names.lookup(text)].slice(0,20);
     lists.sort((a, b) => a.size - b.size);
     for (const entry of lists[0]) if (lists.every(list => list.has(entry))) candidates.add(entry);
   }
@@ -226,7 +264,7 @@ async function searchUncached(query) {
     const primary = entry.sense[0]?.gloss.filter(g => g.lang === 'eng').map(g => normalizeEnglish(g.text)) || [];
     return common + (primary[0] === normalized ? 500 + (primary.length === 1 ? 30 : 0) : primary.includes(normalized) ? 400 : definitions.includes(normalized) ? 200 : definitions.some(d => d.startsWith(normalized)) ? 80 : 0);
   };
-  const results = [...candidates].map(entry => ({ entry, score: score(entry) })).sort((a, b) => b.score - a.score || String(a.entry.id).localeCompare(String(b.entry.id))).slice(0, 20).map(({ entry }) => {
+  const results = [...candidates].map(entry => ({ entry, score: score(entry) })).sort((a, b) => b.score - a.score || String(a.entry.id).localeCompare(String(b.entry.id))).slice(0, 10).map(({ entry }) => {
     const result = dictionaryEntry(entry, tags);
     if (!japanese) {
       const relevance = sense => sense.english_definitions.some(d => normalizeEnglish(d) === normalized) ? 2 : sense.english_definitions.some(d => wanted.every(term => englishTerms(d).includes(term))) ? 1 : 0;
@@ -234,7 +272,7 @@ async function searchUncached(query) {
     }
     return result;
   });
-  const combined = [...results.slice(0,10), ...atlasResults.slice(0,10), ...names.lookup(text)];
+  const combined = [...results, ...atlasResults(10), ...names.lookup(text)];
   return combined.filter((entry,index) => combined.findIndex(other => other.slug === entry.slug) === index).slice(0,20);
 }
 const auxiliaries = { ます: 'polite', た: 'past', ない: 'negative', ぬ: 'negative', ん: 'negative', たい: 'desire', れる: 'passive / potential', られる: 'passive / potential', せる: 'causative', させる: 'causative', う: 'volitional', です: 'polite copula', だ: 'copula' };
