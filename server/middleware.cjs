@@ -8,7 +8,7 @@ const { reflowCaptions, validBatch } = require('./caption-reflow.cjs');
 // Shared language API for the development preview and standalone hosted server.
 // These server files never enter the client bundle.
 module.exports = function middleware(next) {
-  void language.initialize().catch(() => {});
+  void language.loadDictionary().catch(() => {});
   return async (req, res, fallback) => {
     const url = new URL(req.url, 'http://localhost');
     if (!url.pathname.startsWith('/api/immersion/')) return next(req, res, fallback);

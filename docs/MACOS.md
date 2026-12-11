@@ -90,6 +90,8 @@ Hover briefly to look up a word and pause playback; leaving the lookup resumes o
 - Command-1 / 2 / 3: study window / library / saved words.
 - F or the Video fullscreen button: video with interactive subtitles and lookup; Escape closes lookup, then exits fullscreen.
 - Control-Command-F: standard Mac app-window fullscreen.
+
+YouTube study fullscreen uses the native Mac window and keeps the player and interactive subtitles together, even when the player has keyboard focus. Immersed hides the embedded player's separate CC layer during study fullscreen and restores its display on exit. Captions rendered into the video picture stay visible.
 - Escape: close lookup or a panel.
 
 Settings and saved words persist locally. Export/import provides a JSON backup through a native Mac save dialog; a backup can be saved to iCloud Drive. Automatic iPhone/Mac iCloud synchronization remains deferred until Apple signing configuration is available. Exporting a file is not automatic cross-device synchronization.
@@ -109,6 +111,8 @@ Public browsing, search and supported playback work without a Google account. Th
 Video-supplied Japanese captions are preferred when available. Otherwise the app recognizes accessible audio locally. Fast mode uses MLX Whisper large-v3-turbo; accuracy mode uses the larger MLX Whisper large-v3 checkpoint. Both retain word timing and reuse the loaded model across bounded 30-second audio chunks. Only one speech worker runs at a time. Digital near-silence is skipped; low-confidence segments are marked, and the text is never automatically replaced with a context-model guess.
 
 The study screen automatically prepares subtitles around the playhead. Speech output remains an estimate, and agreement between models does not prove accuracy. The supplied example “どんどんなさっているんですよね” was reproduced closely by both models with surrounding audio; it should not be replaced simply because it looks unusual out of context.
+
+When YouTube rate-limits or requires verification for a subtitle request, Immersed explains the restriction and waits at least one minute before accepting another subtitle preparation request for that video and quality setting. The same restriction stops the local speech fallback from immediately requesting the video's audio. If a usable Japanese caption file was already received, the app can still use it. You can also open an authorized local media file and prepare subtitles on-device.
 
 A 35-second natural-speech excerpt from the reported video took 10.30 seconds in fast mode and 13.57 seconds in accuracy mode on an M1 Pro with 16 GB memory, after model downloads. These measurements include worker startup and exclude network/download time. They are a short smoke benchmark, not a guarantee for every file or every M1 configuration.
 
@@ -131,6 +135,8 @@ The model is loaded on demand, cached exact-context rankings are reused, and the
 Model: [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507), Apache 2.0. [MLX checkpoint](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit), pinned revision `50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b`.
 
 ## Subtitle navigation and on-screen captions
+
+Press Space to activate a focused toolbar button or expand **More meanings** in a dictionary entry. Repeated definitions appear once, in dictionary order. While editing text, playback shortcuts leave keystrokes with the editor.
 
 Previous/next controls and arrow keys move to adjacent complete subtitle blocks. The current block is not restarted on Back. A floating lookup card keeps the subtitle layout stable, keeps its actions in view and resumes only playback paused by that lookup. Fullscreen includes the same subtitle words, lookup card and speed control.
 

@@ -125,7 +125,10 @@
     if (event.code === 'Space' || event.key.toLowerCase() === 'k') hoverSession = null;
     const command = event.key === 'ArrowLeft' ? 'previous' : event.key === 'ArrowRight' ? 'next' : event.key.toLowerCase() === 'r' && !event.shiftKey && !event.repeat && !event.isComposing ? 'replay' : event.key.toLowerCase() === 'f' ? 'fullscreen' : event.key === 'Escape' && focusMode ? 'exitFullscreen' : '';
     if (!command || !location.pathname.includes('/watch/')) return;
-    event.preventDefault(); event.stopImmediatePropagation(); post({ event: 'shortcut', command });
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat && (command === 'fullscreen' || command === 'exitFullscreen')) return;
+    post({ event: 'shortcut', command });
   }, true);
   function sync(force = false) {
     const id = resetTitle();

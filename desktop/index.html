@@ -4,12 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>immersed.</title>
+    <meta name="description" content="Study Japanese with interactive subtitles and a local dictionary." />
     <link rel="stylesheet" href="/study.css" /><link rel="stylesheet" href="/dot-tokens.css" /><link rel="stylesheet" href="/dot-brand.css" />
   </head>
   <body>
     <header>
       <div class="brand">
-<button type="button" id="watchHome" aria-label="Back to Watch"><img src="/icon.png" alt="" /><strong>immersed.</strong></button><button type="button" id="understanding" class="understanding" aria-label="Estimated vocabulary coverage" title="Estimated known vocabulary in the current video, based on your level and word choices" hidden>—%</button>
+<button type="button" id="watchHome" aria-label="Back to Watch"><img src="/icon.png" alt="" /><strong>immersed.</strong></button><button type="button" id="understanding" class="understanding" aria-label="Estimated vocabulary coverage" title="Estimated known vocabulary in the current video, based on your level and word choices" hidden></button>
       </div>
       <form id="search">
         <input
@@ -58,13 +59,12 @@
       <section class="videoCard">
         <div class="video" id="video">
           <div class="placeholder">
-            <b>Your Japanese, in context.</b>Open a Japanese video or audiobook.
-            Import MP4, M4B, M4A, MP3 and other local media to study offline.
+            <b>Open a video or audiobook</b>Paste a YouTube link or open a local file.
           </div>
         </div>
         <div class="videoFooter">
-          <span class="badge" id="sourceBadge">LOCAL STUDY</span
-          ><span id="status" role="status">Ready when you are</span
+          <span class="badge" id="sourceBadge"></span
+          ><span id="status" role="status"></span
           ><button id="retrySubtitles" hidden>Retry subtitles</button><button id="download" hidden aria-label="Save video for offline playback" title="Save this video to Library to watch without internet"><span aria-hidden="true">⇩</span> <span id="downloadLabel">Save offline</span></button>
         </div>
         <div id="speechProgress" class="speechProgress" hidden aria-live="polite"><div><span id="speechStage"></span><span id="speechPercent"></span></div><progress id="speechBar" max="100" aria-label="Subtitle preparation"></progress></div>
@@ -113,13 +113,13 @@
           ><button id="speak">Pronounce</button></div>
         </div>
         <div class="controls" id="controls">
-          <button class="control" id="previous" aria-label="Previous subtitle" title="Previous subtitle · ←">
-            ‹</button
-          ><button class="control play" id="play" aria-label="Play or pause">
+          <button class="control" id="previous" disabled aria-label="Previous subtitle" title="Previous subtitle · ←">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button
+          ><button class="control play" id="play" disabled aria-label="Play or pause">
             <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 11 7-11 7Z"/></svg></button
-          ><button class="control" id="next" aria-label="Next subtitle" title="Next subtitle · →">
-            ›</button
-          ><button class="control" id="replay" aria-label="Replay subtitle" title="Replay subtitle · R"></button>
+          ><button class="control" id="next" disabled aria-label="Next subtitle" title="Next subtitle · →">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button
+          ><button class="control" id="replay" disabled aria-label="Replay subtitle" title="Replay subtitle · R"></button>
           <div class="speedControl">
             <button id="speed" class="speedButton" aria-label="Playback speed" title="Playback speed" aria-haspopup="menu" aria-expanded="false">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 18a9 9 0 1 1 16 0M12 12l5-5"/><circle cx="12" cy="12" r="2"/></svg><span id="speedValue">1×</span>

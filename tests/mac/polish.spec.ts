@@ -47,6 +47,71 @@ test('embedded player keys and rewind buttons route to subtitle blocks instead o
   expect(await page.evaluate(()=>(window as any).__jumps.length)).toBe(4);
 });
 
+test('YouTube native fullscreen keeps Immersed captions and suppresses only the embedded caption layer', async ({page}) => {
+  const embed = 'https://www.youtube.com/embed/A2Bdg3cFdPY';
+  await page.route(embed, route => route.fulfill({contentType:'text/html', body:`
+    <div id="picture" class="html5-video-container">Video frame text</div>
+    <div class="ytp-caption-window-container" style="display:block">YouTube caption</div>
+    <button id="playerControl">Play</button>`}));
+  await page.goto('/');
+  await page.evaluate(frameURL => (window as any).eval(`(async () => {
+    window.fullscreenRequests = [];
+    window.webkit = { messageHandlers: { immersed: { postMessage(message) {
+      if (message.action === 'youtubeFullscreen') fullscreenRequests.push(message.enabled);
+    } } } };
+    const frame = document.createElement('iframe');
+    frame.id = 'player'; frame.src = ${JSON.stringify(frameURL)};
+    document.getElementById('video').replaceChildren(frame);
+    window.addEventListener('message', event => {
+      if (event.source === frame.contentWindow && event.data?.type === 'mock-native-shortcut') {
+        window.immersedYouTubeFullscreenShortcut(event.data.exitFullscreen);
+      }
+    });
+    source = {type:'youtube', id:'A2Bdg3cFdPY'};
+    youtube = {getIframe:()=>frame, getCurrentTime:()=>1, getPlayerState:()=>2};
+    cues = [{start:0,end:4,text:'一番最後まで分析できなかった。'}];
+    await renderCue();
+  })()`), embed);
+  const frame = page.frameLocator('#player');
+  await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
+  const embedded = page.frames().find(child => child.url() === embed)!;
+  await embedded.evaluate(studyOrigin => {
+    (window as any).webkit = {messageHandlers:{immersedPlayer:{postMessage: payload => {
+      window.parent.postMessage({type:'mock-native-shortcut', ...payload}, studyOrigin);
+    }}}};
+  }, new URL(page.url()).origin);
+  await embedded.addScriptTag({content:fs.readFileSync('desktop/player-bridge.js','utf8')});
+  await frame.locator('#playerControl').dblclick();
+  expect(await page.evaluate(() => (window as any).fullscreenRequests)).toEqual([]);
+  await frame.locator('#picture').dblclick();
+  await expect(page.locator('#video')).toHaveClass(/nativeYouTubeFullscreen/);
+  await expect(page.locator('#fullscreenStudy #subtitles').getByRole('button', {name:'Look up 分析',exact:true})).toBeVisible();
+  const playerBounds = await page.locator('#video').boundingBox();
+  expect(playerBounds?.width).toBe(page.viewportSize()?.width);
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await expect(frame.locator('#picture')).toBeVisible();
+  await expect(frame.locator('#playerControl')).toBeVisible();
+  // YouTube can replace the caption container during playback.
+  await frame.locator('.ytp-caption-window-container').evaluate(node => {
+    const replacement = node.cloneNode(true) as HTMLElement;
+    replacement.style.setProperty('display', 'block');
+    node.replaceWith(replacement);
+  });
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await page.getByRole('button', {name:'Exit video fullscreen',exact:true}).click();
+  await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
+  await expect(page.locator('#fullscreenStudy')).toHaveCount(0);
+  await frame.locator('#playerControl').press('f');
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await frame.locator('#playerControl').press('Escape');
+  await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
+  await frame.locator('#picture').dblclick();
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await frame.locator('#picture').dblclick();
+  await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).fullscreenRequests)).toEqual([true,false,true,false,true,false]);
+});
+
 test('YouTube reading stays centered during a paused delayed seek and its panes resize persistently',async({page})=>{
  await page.goto('/');
  await page.evaluate(()=>(window as any).eval(`youtube={getCurrentTime:()=>10,getPlayerState:()=>2,seekTo:()=>{}};source={type:'youtube',id:'5C3hh2fO4mE'};cues=[{start:0,end:1,text:'最初の文。'},{start:30,end:35,text:'次の字幕です。'}];seekTo(30.015);cueSeek.until=0;renderCue();`));
@@ -114,18 +179,29 @@ test('transparent fullscreen captions have dark glyph edges on a white video',as
  const style=await page.locator('.fullscreenStudy .line').evaluate(n=>({stroke:getComputedStyle(n).webkitTextStrokeWidth,shadow:getComputedStyle(n).textShadow}));
  expect(await page.locator('.fullscreenStudy .subtitles').evaluate(n=>getComputedStyle(n).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
  expect(parseFloat(style.stroke)).toBeGreaterThanOrEqual(1);expect(style.shadow).toContain('rgb(0, 0, 0)');
+ const word=page.locator('.fullscreenStudy .word').first();
+ for (const dark of [true,false]) {
+  await page.evaluate(dark=>window.eval(`prefs.dark=${dark};applyPreferences()`),dark);
+  await expect(word).toHaveCSS('color','rgb(255, 255, 255)');
+  await expect(word).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+ }
  await page.screenshot({path:'work/subtitle-white-contrast.png'});
 });
 
 test('lookup motion is brief and respects Reduce Motion',async({page})=>{
  await page.goto('/');await page.evaluate(()=>(window as any).eval("openLookup({text:'文学',lemma:'文学',pos:'noun',reading:'ぶんがく'},true)"));
- expect(await page.locator('#lookup').evaluate(n=>getComputedStyle(n).animationDuration)).toBe('0.12s');
+ const seconds=await page.locator('#lookup').evaluate(n=>parseFloat(getComputedStyle(n).animationDuration));
+ expect(seconds).toBeGreaterThan(0);expect(seconds).toBeLessThanOrEqual(.1);
  await page.emulateMedia({reducedMotion:'reduce'});
  expect(await page.locator('#lookup').evaluate(n=>getComputedStyle(n).animationName)).toBe('none');
 });
 
 test("the community palette uses green surfaces, accents and controls in both appearances", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 820 });
   await page.goto("/");
+  await expect(page.locator(".videoFooter")).toBeHidden();
+  for (const id of ["play", "previous", "next", "replay"])
+    await expect(page.locator("#" + id)).toBeDisabled();
   for (const [dark, background, surface, accent] of [
     [true, "rgb(16, 25, 19)", "rgb(25, 38, 30)", "rgb(182, 227, 196)"],
     [false, "rgb(243, 248, 242)", "rgb(252, 254, 252)", "rgb(66, 104, 75)"],
@@ -136,5 +212,7 @@ test("the community palette uses green surfaces, accents and controls in both ap
     await expect(page.locator("header")).toHaveCSS("background-color", surface);
     await expect(page.locator("#play")).toHaveCSS("background-color", accent);
     await expect(page.locator("#speechBar")).toHaveCSS("accent-color", accent);
+    await expect(page.locator("#watchButton")).toHaveCSS("background-color", accent);
+    await expect(page.locator("#wordsButton")).toHaveCSS("background-color", surface);
   }
 });

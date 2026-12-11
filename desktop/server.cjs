@@ -11,6 +11,7 @@ const { createCaptionFrames } = require("./caption-frames.cjs");
 const { parseYouTubeCaptions, captionFormat, normalizeCaptionCache } = require("./captions.cjs");
 const { desktopSetup } = require("./setup.cjs");
 const { run: execute, signalGroup } = require("./process.cjs");
+const { youtubeAccessFailure } = require("./youtube-errors.cjs");
 const anki = require("./anki.cjs").createAnki();
 const processAbort = new AbortController();
 const run = (file, args, options = {}) =>
@@ -293,8 +294,9 @@ async function transcribe(id, quality = "balanced") {
   videoPreparations.set(key, controller);
   try {
     folder = fs.mkdtempSync(path.join(os.tmpdir(), "immersed-asr-"));
+    let captionAccessFailure;
     try {
-      await run(
+      const { stderr } = await run(
         "yt-dlp",
         [
           "--no-playlist",
@@ -307,6 +309,7 @@ async function transcribe(id, quality = "balanced") {
           "1",
           "--ignore-errors",
           "--skip-download",
+          "--ignore-no-formats-error",
           "--write-auto-subs",
           "--write-info-json",
           "--max-filesize",
@@ -316,16 +319,15 @@ async function transcribe(id, quality = "balanced") {
           "ja,ja-JP,ja-orig",
           "--sub-format",
           "json3",
-          "-f",
-          "bestaudio/best",
           "-o",
           path.join(folder, "audio.%(ext)s"),
           "https://www.youtube.com/watch?v=" + id,
         ],
         { timeout: 45000, maxBuffer: 1024 * 1024, signal: controller.signal },
       );
-    } catch {
-      /* Audio recognition remains available when caption fetch fails. */
+      captionAccessFailure = youtubeAccessFailure(stderr);
+    } catch (error) {
+      captionAccessFailure = youtubeAccessFailure(error.stderr);
     }
     let info = {};
     try {
@@ -364,6 +366,7 @@ async function transcribe(id, quality = "balanced") {
       }
     }
     if (controller.signal.aborted) throw Error("Preparation paused for the current video");
+    if (captionAccessFailure) throw Object.assign(Error(captionAccessFailure.message), { youtube: captionAccessFailure });
     jobs.set(key, { status: "processing", stage: "Preparing video audio" });
     await run(
       "yt-dlp",
@@ -410,10 +413,12 @@ async function transcribe(id, quality = "balanced") {
     fs.rmSync(path.join(cache, id + "-" + quality + ".partial.json"), {force:true});
     jobs.set(key, { status: "ready", cues });
   } catch (e) {
+    const issue = e.youtube || (e.tool === "yt-dlp" && youtubeAccessFailure(e.stderr));
     jobs.set(key, {
       status: controller.signal.aborted || e.code === "BACKGROUND_PAUSED" ? "paused" : "unavailable",
-      message: controller.signal.aborted ? "Preparation paused while another video is active" : String(e.message).slice(0, 240),
+      message: controller.signal.aborted ? "Preparation paused while another video is active" : issue?.message || String(e.message).slice(0, 240),
       canRetry: true,
+      ...(issue && !controller.signal.aborted && { code: issue.code, retryAt: Date.now() + 60_000 }),
     });
   } finally {
     if (videoPreparations.get(key) === controller) videoPreparations.delete(key);
@@ -628,6 +633,9 @@ async function fallback(req, res) {
     const id = url.searchParams.get("videoId"),
       key = id + ":" + quality;
     if (!validId(id)) return json(res, 400, { error: "Invalid video ID" });
+    if (req.method === "POST" && jobs.get(key)?.retryAt > Date.now()) {
+      return json(res, 200, state(id, quality));
+    }
     if (req.method === "POST") {
       foregroundSpeech = key; pausedSpeech.delete(key);
       const backgrounds = [...jobs.entries()].reverse().filter(([other, job]) => other !== key && ["processing", "queued"].includes(job.status) && !videoPreparations.has(other));
@@ -803,6 +811,8 @@ const server = http.createServer(async (req, res) => {
     }
     await fallback(req, res);
   } catch (error) {
+    const issue = error.tool === "yt-dlp" && youtubeAccessFailure(error.stderr);
+    if (issue && !res.headersSent) return json(res, issue.status, { error: issue.message, code: issue.code });
     if (!res.headersSent)
       json(res, 400, { error: String(error.message).slice(0, 240) });
     else res.destroy();
