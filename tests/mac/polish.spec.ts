@@ -179,6 +179,12 @@ test('transparent fullscreen captions have dark glyph edges on a white video',as
  const style=await page.locator('.fullscreenStudy .line').evaluate(n=>({stroke:getComputedStyle(n).webkitTextStrokeWidth,shadow:getComputedStyle(n).textShadow}));
  expect(await page.locator('.fullscreenStudy .subtitles').evaluate(n=>getComputedStyle(n).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
  expect(parseFloat(style.stroke)).toBeGreaterThanOrEqual(1);expect(style.shadow).toContain('rgb(0, 0, 0)');
+ const word=page.locator('.fullscreenStudy .word').first();
+ for (const dark of [true,false]) {
+  await page.evaluate(dark=>window.eval(`prefs.dark=${dark};applyPreferences()`),dark);
+  await expect(word).toHaveCSS('color','rgb(255, 255, 255)');
+  await expect(word).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+ }
  await page.screenshot({path:'work/subtitle-white-contrast.png'});
 });
 

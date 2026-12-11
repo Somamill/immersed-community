@@ -71,6 +71,11 @@ html[data-dot-theme] .dot-suite { border-bottom: 1px solid var(--dot-border); ma
   html[data-dot-theme] .videoCard { min-width: 0; height: 48vh; }
   html[data-dot-theme] .studyCard { min-width: 0; min-height: 48vh; }
 }
+/* Words and readings share the outlined caption color over video in both themes. */
+:is(.fullscreenStudy, .netflixFocus) #subtitles .word { color: var(--subtitle-fill); background: transparent; }
+:is(.fullscreenStudy, .netflixFocus) #subtitles .word rt { color: var(--subtitle-fill); }
+:is(.fullscreenStudy, .netflixFocus) #subtitles .word:is(:hover, :focus-visible) { background: var(--media-scrim); }
+
 /* Native fullscreen captions deliberately keep a transparent backing. */
 html[data-dot-theme].netflixFocus, html[data-dot-theme] body.netflixFocus { background: transparent !important; }
 
