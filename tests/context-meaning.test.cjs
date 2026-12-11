@@ -65,5 +65,8 @@ test('attested expressions constrain model candidates before isolated literal wo
   const value=await contextMeaning({word:'筋',lemma:'筋',reading:'すじ',pos:'noun',sentence:'筋 通しに行くんだよ',start:0,end:1,before:'',after:''});
   assert.equal(value.status,'ready');assert.equal(value.gloss,'to proceed in a logical manner');
   const input=JSON.parse(fs.readFileSync(log,'utf8').trim()).data;assert.ok(input.choices.every(c=>c.form==='筋を通す'));
+  const phrase=await contextMeaning({word:'言葉',lemma:'言葉',reading:'ことば',pos:'noun',sentence:'その言葉に触れる。',start:2,end:4,before:'',after:''});
+  assert.equal(phrase.status,'ready');
+  assert.match(phrase.gloss,/encounter or be exposed/);
  }finally{require('../server/context-meaning.cjs').stop();for(const [i,key] of ['IMMERSED_CONTEXT_PYTHON','IMMERSED_DATA_ROOT'].entries()){if(previous[i]===undefined)delete process.env[key];else process.env[key]=previous[i];}fs.rmSync(dir,{recursive:true,force:true});}
 });

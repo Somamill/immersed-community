@@ -14,7 +14,14 @@ const hira = text => (text || '').replace(/[ァ-ヶ]/g, c => String.fromCharCode
 const posLabels = { 名詞: 'noun', 動詞: 'verb', 形容詞: 'adjective', 助詞: 'particle', 助動詞: 'auxiliary', 副詞: 'adverb', 接続詞: 'conjunction', 連体詞: 'determiner', 記号: 'punctuation', 接頭詞: 'prefix', 感動詞: 'interjection', フィラー: 'interjection' };
 async function initialize() {
   if (!ready) ready = (async () => {
-    const dictionary = JSON.parse(await fs.promises.readFile(path.join(require('./data-path.cjs'), 'jmdict.json'), 'utf8'));
+    // Load morphology and dictionary data together so the first cue waits
+    // for the slower of the two reads instead of waiting for both in sequence.
+    const [dictionaryJson, tokenizer] = await Promise.all([
+      fs.promises.readFile(path.join(require('./data-path.cjs'), 'jmdict.json'), 'utf8'),
+      new Promise((resolve, reject) => kuromoji.builder({ dicPath: path.join(path.dirname(require.resolve('kuromoji/package.json')), 'dict') })
+        .build((error, value) => error ? reject(error) : resolve(value))),
+    ]);
+    const dictionary = JSON.parse(dictionaryJson);
     const index = new Map();
     for (const entry of dictionary.words) {
       for (const form of new Set([...entry.kanji, ...entry.kana].map(k => k.text))) {
@@ -52,7 +59,6 @@ async function initialize() {
         if(stem){const values=stems.get(stem)||[];if(!values.some(x=>x.entry.id===entry.id))values.push({entry,lemma:text});stems.set(stem,values);}
       }
     }
-    const tokenizer = await new Promise((resolve, reject) => kuromoji.builder({ dicPath: path.join(path.dirname(require.resolve('kuromoji/package.json')), 'dict') }).build((error, value) => error ? reject(error) : resolve(value)));
     return { index, forms: [...index.keys()].sort(), words: dictionary.words, tokenizer, stems, spoken, tags: dictionary.tags };
   })().catch(error => { ready = null; throw error; });
   return ready;
@@ -71,10 +77,10 @@ function dictionaryEntry(entry, tags, preferred = '', preferredReading = '') {
   const match = atlas.lookup(preferred || kanji || entry.kanji[0]?.text || readings[0]?.text, preferredReading || readings[0]?.text)[0];
   return match ? atlas.entry(match, result) : result;
 }
-const lookupCache=new Map(),analysisCache=new Map();
+const lookupCache=new Map(),analysisCache=new Map(),rawTokenCache=new Map(),phraseCache=new Map();
 function remember(cache,key,run,max=600){
   if(cache.has(key)){const value=cache.get(key);cache.delete(key);cache.set(key,value);return value;}
-  const value=Promise.resolve().then(run).catch(error=>{cache.delete(key);throw error;});cache.set(key,value);if(cache.size>max)cache.delete(cache.keys().next().value);return value;
+  const value=Promise.resolve().then(run).catch(error=>{if(cache.get(key)===value)cache.delete(key);throw error;});cache.set(key,value);if(cache.size>max)cache.delete(cache.keys().next().value);return value;
 }
 function lookup(word,options={}){return remember(lookupCache,JSON.stringify([word.normalize('NFKC').trim(),options.pos,options.proper,options.reading]),()=>lookupUncached(word,options));}
 function honorificBase(word,index){
@@ -213,7 +219,7 @@ const patterns = [ ['について', 'about / concerning'], ['として', 'as / i
 function analyze(text,grouped=true){return remember(analysisCache,JSON.stringify([text,grouped]),()=>analyzeUncached(text,grouped));}
 async function analyzeUncached(text, grouped = true) {
   const { index, tokenizer, stems, spoken } = await initialize();
-  const raw = tokenizer.tokenize(text);
+  const raw = await remember(rawTokenCache,text,()=>tokenizer.tokenize(text),200);
   let offset = 0;
   const tokens = raw.map(t => {
     const start = text.indexOf(t.surface_form, offset);
@@ -237,6 +243,19 @@ async function analyzeUncached(text, grouped = true) {
     let end = i + 1;
     const grammar = [...head.grammar];
     const remaining = text.slice(head.start);
+    // Treat a quoted, unlisted kanji term as a unit without guessing its reading.
+    const quoted = head.start > 0 && /[“「『"]/u.test(text[head.start - 1]) &&
+      /^(\p{Script=Han}{2,8})(?=\s*(?:[”」』"]|$))/u.exec(remaining)?.[1];
+    if (quoted && !index.has(quoted) && !atlas.has(quoted)) {
+      const boundary = head.start + quoted.length;
+      let next = end;
+      while (next < tokens.length && tokens[next - 1].end < boundary) next++;
+      if (tokens[next - 1].end === boundary) {
+        result.push({ ...head, text: quoted, end: boundary, lemma: quoted, reading: '', pos: 'noun', proper: false, grammar: [], quotedTerm: true });
+        i = next;
+        continue;
+      }
+    }
     // Longest dictionary-backed expression, including an inflected final verb.
     // Require an internal particle so ordinary noun grouping keeps its rules.
     let expression = null;
@@ -251,7 +270,13 @@ async function analyzeUncached(text, grouped = true) {
       const internalParticle = part.slice(1,-1).some(t=>t.pos==='particle');
       const shortSuru = internalParticle && normalized.endsWith('す') && (index.get(normalized+'る')||[]).some(e=>e.sense.some(s=>s.partOfSpeech.includes('vs-s'))) ? normalized+'る' : '';
       const lemma = omitted || (internalParticle && (index.has(surface)?surface:index.has(normalized)?normalized:shortSuru));
+      const adjective = last.pos === 'adjective' && part.slice(0, -1).every(t => ['noun', 'prefix'].includes(t.pos)) &&
+        (index.get(normalized) || []).find(e => e.sense.some(s => s.partOfSpeech.includes('adj-i')));
       if (lemma) expression = { lemma, end: j + 1, pos: last.pos, omitted:!!omitted };
+      else if (adjective) {
+        const reading = adjective.kana.find(k => !k.appliesToKanji?.length || k.appliesToKanji.includes('*') || k.appliesToKanji.includes(normalized))?.text;
+        expression = { lemma: normalized, end: j + 1, pos: 'adjective', reading, recovered: true };
+      }
       else if (head.pos === 'verb' && last.pos === 'noun' && part.every(t => ['verb', 'noun', 'prefix'].includes(t.pos)) &&
         (index.get(surface) || []).some(e => e.sense.some(s => s.partOfSpeech.includes('n')))) {
         const entry = index.get(surface).find(e => e.sense.some(s => s.partOfSpeech.includes('n')));
@@ -371,11 +396,30 @@ async function homophones(word, reading) {
   }
   return found.sort((a, b) => Number(b.common) - Number(a.common)).filter((c, i, all) => all.findIndex(other => other.form === c.form) === i).slice(0, 8);
 }
+const spokenPhraseGlosses = {
+  即バレ: 'gets found out right away',
+  即アウト: 'game over right away; immediately out or disqualified',
+};
+
 // Exact dictionary-attested expressions around a selected span, including
 // ambiguous te-form stems (通っ may be 通る, 通う, or 通つ). Never alter captions.
-async function contextPhrases(sentence, start, end) {
+function contextPhrases(sentence, start, end) {
+  return remember(phraseCache,JSON.stringify([sentence,start,end]),()=>contextPhrasesUncached(sentence,start,end),250);
+}
+async function contextPhrasesUncached(sentence, start, end) {
+  // Keep colloquial glosses separate from dictionary entries and vocabulary state.
+  for (const match of sentence.matchAll(/即(?:バレ|アウト)(?!\p{Script=Katakana}|ー)/gu)) {
+    if (match.index <= start && match.index + match[0].length >= end) {
+      return [{ form: match[0], definitions: [spokenPhraseGlosses[match[0]]] }];
+    }
+  }
+  for (const match of sentence.matchAll(/言葉に触れ(?:る|て|た|ない)/gu)) {
+    if (match.index <= start && match.index + match[0].length >= end) {
+      return [{ form: '言葉に触れる', definitions: ['to encounter or be exposed to someone’s words'] }];
+    }
+  }
   const { index, tags, tokenizer, spoken } = await initialize();
-  const raw = tokenizer.tokenize(sentence);
+  const raw = await remember(rawTokenCache,sentence,()=>tokenizer.tokenize(sentence),200);
   let offset = 0;
   const tokens = raw.map(t => {
     const begin = sentence.indexOf(t.surface_form, offset);
@@ -420,5 +464,5 @@ async function contextPhrases(sentence, start, end) {
   }
   return [...results.values()].sort((a, b) => b.form.length - a.form.length).slice(0, 3);
 }
-function refreshDictionary() { atlas.reload(); lookupCache.clear(); analysisCache.clear(); searchCache.clear(); }
+function refreshDictionary() { atlas.reload(); lookupCache.clear(); analysisCache.clear(); phraseCache.clear(); searchCache.clear(); }
 module.exports = { refreshDictionary, initialize, lookup, search, analyze, homophones, contextPhrases };

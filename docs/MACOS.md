@@ -90,6 +90,8 @@ Hover briefly to look up a word and pause playback; leaving the lookup resumes o
 - Command-1 / 2 / 3: study window / library / saved words.
 - F or the Video fullscreen button: video with interactive subtitles and lookup; Escape closes lookup, then exits fullscreen.
 - Control-Command-F: standard Mac app-window fullscreen.
+
+YouTube study fullscreen uses the native Mac window and keeps the player and interactive subtitles together, even when the player has keyboard focus. Immersed hides the embedded player's separate CC layer during study fullscreen and restores its display on exit. Captions rendered into the video picture stay visible.
 - Escape: close lookup or a panel.
 
 Settings and saved words persist locally. Export/import provides a JSON backup through a native Mac save dialog; a backup can be saved to iCloud Drive. Automatic iPhone/Mac iCloud synchronization remains deferred until Apple signing configuration is available. Exporting a file is not automatic cross-device synchronization.

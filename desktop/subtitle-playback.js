@@ -58,7 +58,7 @@
   }
   // Keep a line readable briefly after its timed end, but never show it over
   // the next line or across an explicit clear in the source caption track.
-  function readableIndex(cues, time, rate = 1) {
+  function readableIndex(cues, time, rate = 1, source) {
     if (!Number.isFinite(time)) return -1;
     const index = timeline(cues);
     if (!index.sorted) {
@@ -69,7 +69,12 @@
     if (previous < 0) return -1;
     const cue = cues[previous], next = cues[previous + 1];
     if (index.sorted && time < cue.end) return previous;
-    const grace = Math.min(2.4, 1.6 * Math.max(.5, Number(rate) || 1));
+    const speed = Math.max(.5, Number(rate) || 1);
+    const normalGrace = Math.min(2.4, 1.6 * speed);
+    // Some YouTube automatic tracks pack many words into a short cue. Allow
+    // extra reading time without affecting seek or pause timestamps.
+    const readingTime = source === 'youtube-asr' && cue.text.length > 24 ? cue.text.length / 12 * speed : 0;
+    const grace = Math.max(normalGrace, Math.min(6, readingTime - (cue.end - cue.start)));
     return !cue.hardEnd && time >= cue.end && time < Math.min(cue.end + grace, next?.start ?? Infinity) ? previous : -1;
   }
   const api = { createBoundary, activeIndex, readableIndex };
