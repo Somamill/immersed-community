@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { setImmediate: yieldToEventLoop } = require('node:timers/promises');
 const kuromoji = require('kuromoji');
 const names = require('./names.cjs');
 const { grammarEntry } = require('./grammar.cjs');
@@ -7,7 +8,7 @@ const pitch = require('./pitch.cjs');
 const atlas = require('./atlas.cjs');
 const { verbForms } = require('./verb-forms.cjs');
 let ready;
-let englishIndex;
+let englishIndexPromise;
 const normalizeEnglish = text => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/^(?:to|an?|the)\s+/, '').replace(/\s+/g, ' ').trim();
 const englishTerms = text => normalizeEnglish(text).match(/[a-z0-9]+/g) || [];
 const hira = text => (text || '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
@@ -140,6 +141,24 @@ async function lookupUncached(word, options = {}) {
   return options.proper ? [...named, ...preferred] : [...preferred, ...named];
 }
 const searchCache = new Map();
+async function buildEnglishIndex(words) {
+  const index = new Map();
+  let deadline = performance.now() + 8;
+  for (let i = 0; i < words.length; i++) {
+    const entry = words[i];
+    const terms = new Set(entry.sense.flatMap(s => s.gloss.filter(g => g.lang === 'eng').flatMap(g => englishTerms(g.text))));
+    for (const term of terms) {
+      if (!index.has(term)) index.set(term, new Set());
+      index.get(term).add(entry);
+    }
+    // Leave the local playback server available while the first reverse search indexes JMdict.
+    if (i % 128 === 0 && performance.now() >= deadline) {
+      await yieldToEventLoop();
+      deadline = performance.now() + 8;
+    }
+  }
+  return index;
+}
 function search(query) {
   return remember(searchCache, query.normalize('NFKC').trim(), () => searchUncached(query), 120);
 }
@@ -177,16 +196,14 @@ async function searchUncached(query) {
     while (low < high) { const mid = (low + high) >>> 1; if (forms[mid] < text) low = mid + 1; else high = mid; }
     for (let i = low; i < forms.length && forms[i].startsWith(text) && candidates.size < 150; i++) for (const entry of index.get(forms[i])) candidates.add(entry);
   } else {
-    if (!englishIndex) {
-      englishIndex = new Map();
-      for (const entry of words) {
-        const terms = new Set(entry.sense.flatMap(s => s.gloss.filter(g => g.lang === 'eng').flatMap(g => englishTerms(g.text))));
-        for (const term of terms) { if (!englishIndex.has(term)) englishIndex.set(term, new Set()); englishIndex.get(term).add(entry); }
-      }
-    }
     const terms = [...new Set(englishTerms(text))];
     if (!terms.length) return [];
-    const lists = terms.map(term => englishIndex.get(term));
+    englishIndexPromise ??= buildEnglishIndex(words).catch(error => {
+      englishIndexPromise = undefined;
+      throw error;
+    });
+    const postings = await englishIndexPromise;
+    const lists = terms.map(term => postings.get(term));
     if (lists.some(list => !list)) return [...atlasResults(15), ...names.lookup(text)].slice(0,20);
     lists.sort((a, b) => a.size - b.size);
     for (const entry of lists[0]) if (lists.every(list => list.has(entry))) candidates.add(entry);

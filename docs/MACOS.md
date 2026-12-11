@@ -132,6 +132,8 @@ Model: [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-25
 
 ## Subtitle navigation and on-screen captions
 
+The first reverse search builds the English index in short batches so the local service can continue handling playback requests. Concurrent searches share that work.
+
 In **Words**, each search result shows its headword, reading and first meaning. Selecting a result opens that exact entry, including when two entries share a spelling or pronunciation. [Words search in the shared desktop renderer](images/words-search.webp)
 
 Press Space to activate a focused toolbar button or expand **More meanings** in a dictionary entry. Repeated definitions appear once, in dictionary order. While editing text, playback shortcuts leave keystrokes with the editor.
