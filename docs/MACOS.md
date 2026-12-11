@@ -132,6 +132,8 @@ Model: [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-25
 
 ## Subtitle navigation and on-screen captions
 
+In **Words**, each search result shows its headword, reading and first meaning. Selecting a result opens that exact entry, including when two entries share a spelling or pronunciation. [Words search in the shared desktop renderer](images/words-search.webp)
+
 Press Space to activate a focused toolbar button or expand **More meanings** in a dictionary entry. Repeated definitions appear once, in dictionary order. While editing text, playback shortcuts leave keystrokes with the editor.
 
 Previous/next controls and arrow keys move to adjacent complete subtitle blocks. The current block is not restarted on Back. A floating lookup card keeps the subtitle layout stable, keeps its actions in view and resumes only playback paused by that lookup. Fullscreen includes the same subtitle words, lookup card and speed control.

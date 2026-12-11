@@ -240,21 +240,32 @@ function cacheSet(cache, key, value, max = 250) {
   cache.set(key, value);
   if (cache.size > max) cache.delete(cache.keys().next().value);
 }
+let dictionaryGeneration = 0;
 const pendingDictionary = new Map();
 const dictionaryKey = token => [token.lemma, token.reading, token.pos, token.proper].join(":");
 function dictionaryFor(token) {
   const key = dictionaryKey(token);
   if (dictionaryCache.has(key)) return Promise.resolve(dictionaryCache.get(key));
-  if (!pendingDictionary.has(key)) pendingDictionary.set(key, api("immersion/dictionary", {
+  if (pendingDictionary.has(key)) return pendingDictionary.get(key);
+  const generation = dictionaryGeneration;
+  const request = api("immersion/dictionary", {
     word: token.lemma, reading: token.reading || "", pos: token.pos || "", proper: String(!!token.proper),
-  }).then(data => { cacheSet(dictionaryCache, key, data); return data; }).finally(() => pendingDictionary.delete(key)));
-  return pendingDictionary.get(key);
+  }).then(data => {
+    if (generation === dictionaryGeneration) cacheSet(dictionaryCache, key, data);
+    return data;
+  }).finally(() => {
+    if (generation === dictionaryGeneration) pendingDictionary.delete(key);
+  });
+  pendingDictionary.set(key, request);
+  return request;
 }
 function analyze(text) {
   if (analysisCache.has(text)) return Promise.resolve(analysisCache.get(text));
   if (pendingAnalysis.has(text)) return pendingAnalysis.get(text);
+  const generation = dictionaryGeneration;
   const task = api("immersion/analyze", { text })
     .then((data) => {
+      if (generation !== dictionaryGeneration) return data.tokens;
       cacheSet(analysisCache, text, data.tokens);
       for (const token of data.tokens) {
         const key = ["particle", "auxiliary"].includes(token.pos)
@@ -277,7 +288,9 @@ function analyze(text) {
       for (const token of data.tokens.filter(t => t.word).slice(0, 6)) void dictionaryFor(token).catch(() => {});
       return data.tokens;
     })
-    .finally(() => pendingAnalysis.delete(text));
+    .finally(() => {
+      if (generation === dictionaryGeneration) pendingAnalysis.delete(text);
+    });
   pendingAnalysis.set(text, task);
   return task;
 }
@@ -1182,7 +1195,7 @@ for (const [id, direction, icon] of [["previousWord", -1, "previous"], ["nextWor
   $(id).setAttribute("aria-keyshortcuts", direction < 0 ? "Alt+ArrowLeft" : "Alt+ArrowRight");
   $(id).onclick = () => navigateWord(direction);
 }
-async function openLookup(token, pinned = false, anchor = null) {
+async function openLookup(token, pinned = false, anchor = null, searchEntry = null) {
   if (!token || (anchor && !anchor.isConnected)) return;
   clearTimeout(hoverTimer);
   lookupAnchor = anchor || lookupAnchor;
@@ -1257,9 +1270,9 @@ async function openLookup(token, pinned = false, anchor = null) {
 
   }
   try {
-    const data = await dictionaryFor(token);
+    const entries = searchEntry ? [searchEntry] : (await dictionaryFor(token)).data;
     if (revision !== lookupRevision) return;
-    lookupEntries = data.data || [];
+    lookupEntries = entries || [];
     $("saveWord").disabled = !lookupEntries.length;
     renderDefinitions();
     recordLookup();
@@ -1269,14 +1282,29 @@ async function openLookup(token, pinned = false, anchor = null) {
   }
 }
 const contextCache = new Map(), pendingContext = new Map();
+function refreshStudyDictionary() {
+  dictionaryGeneration++;
+  for (const cache of [analysisCache, dictionaryCache, contextCache, pendingAnalysis, pendingDictionary, pendingContext])
+    cache.clear();
+  if (selected) closeLookup(false);
+  renderGeneration++;
+  cueIndex = -1;
+  void renderCue();
+}
 async function contextFor(context) {
   const key=JSON.stringify(context);
   if(contextCache.has(key)) return contextCache.get(key);
-  if(!pendingContext.has(key)) pendingContext.set(key,api("immersion/context-meaning",context).then(value=>{
-    if(["ready","unclear"].includes(value.status)) cacheSet(contextCache,key,value,200);
+  if (pendingContext.has(key)) return pendingContext.get(key);
+  const generation = dictionaryGeneration;
+  const request = api("immersion/context-meaning", context).then(value => {
+    if (generation === dictionaryGeneration && ["ready", "unclear"].includes(value.status))
+      cacheSet(contextCache, key, value, 200);
     return value;
-  }).finally(()=>pendingContext.delete(key)));
-  return pendingContext.get(key);
+  }).finally(() => {
+    if (generation === dictionaryGeneration) pendingContext.delete(key);
+  });
+  pendingContext.set(key, request);
+  return request;
 }
 async function explainContext(revision, context, attempts = 0) {
   try {
@@ -1760,13 +1788,18 @@ function showWords() {
               grammar: [],
               pos: "",
             },
-            true,
+            true, null, entry,
           );
         });
         result.className = "dictionaryResult";
         result.setAttribute("aria-label", title);
+        const heading = el("span", null, "dictionaryHeading");
+        heading.lang = "ja";
+        heading.append(el("strong", j.word || j.reading || ""));
+        if (j.word && j.reading && j.reading !== j.word)
+          heading.append(el("span", j.reading, "dictionaryReading"));
         result.append(
-          el("strong", title),
+          heading,
           el(
             "small",
             entry.definitions?.[0] || entry.senses?.[0]?.english_definitions?.slice(0, 2).join("; ") ||
@@ -1988,7 +2021,7 @@ function renderSetupSettings(body) {
       dictionary.disabled = [states.dependencies, states.dictionary].some(state => ["queued", "preparing"].includes(state.status));
       context.disabled = ["queued", "preparing"].includes(states.context.status);
       if (states.dictionary.status === "ready") {
-        if (dictionaryWasPending) { analysisCache.clear(); dictionaryCache.clear(); cueIndex = -1; void renderCue(); }
+        if (dictionaryWasPending) refreshStudyDictionary();
       }
       dictionaryWasPending = states.dictionary.status !== "ready";
       if (body.isConnected && $("panel").open && studyVisible() && (feature || Object.values(states).some(state => ["queued", "preparing"].includes(state.status))))
@@ -2024,7 +2057,7 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
               await new Promise(resolve=>setTimeout(resolve,1000)); data=await api("desktop/dictionary-update");
             }
             if (data.status === "error") throw Error(data.error);
-            analysisCache.clear();dictionaryCache.clear();contextCache.clear();cueIndex=-1;void renderCue();
+            refreshStudyDictionary();
             dictionaryStatus.textContent="Installed: " + data.current;dictionaryUpdate.textContent="Dictionary updated";
           } catch(error) {dictionaryStatus.textContent=error.message;dictionaryUpdate.disabled=false;}
         };
@@ -2051,7 +2084,7 @@ function showSettings(focusCredits = false, checkAppUpdate = false) {
         await new Promise(resolve=>setTimeout(resolve,1000));data=await api("desktop/dictionary-update");
       }
       if(data.status==="error")throw Error(data.error);
-      closeLookup(false);analysisCache.clear();dictionaryCache.clear();contextCache.clear();cueIndex=-1;void renderCue();
+      refreshStudyDictionary();
       showSettings();
     }catch(error){dictionaryStatus.textContent=error.message;languageSelect.disabled=false;dictionaryUpdate.disabled=false;}
   };

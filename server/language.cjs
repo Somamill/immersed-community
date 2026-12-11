@@ -74,7 +74,7 @@ function dictionaryEntry(entry, tags, preferred = '', preferredReading = '') {
 const lookupCache=new Map(),analysisCache=new Map();
 function remember(cache,key,run,max=600){
   if(cache.has(key)){const value=cache.get(key);cache.delete(key);cache.set(key,value);return value;}
-  const value=Promise.resolve().then(run).catch(error=>{cache.delete(key);throw error;});cache.set(key,value);if(cache.size>max)cache.delete(cache.keys().next().value);return value;
+  const value=Promise.resolve().then(run).catch(error=>{if(cache.get(key)===value)cache.delete(key);throw error;});cache.set(key,value);if(cache.size>max)cache.delete(cache.keys().next().value);return value;
 }
 function lookup(word,options={}){return remember(lookupCache,JSON.stringify([word.normalize('NFKC').trim(),options.pos,options.proper,options.reading]),()=>lookupUncached(word,options));}
 function honorificBase(word,index){
@@ -130,11 +130,12 @@ async function lookupUncached(word, options = {}) {
   matches.sort((a,b)=>Number(fitsPOS(b.entry))-Number(fitsPOS(a.entry))||Number(!!matchingReading(b.entry))-Number(!!matchingReading(a.entry)));
   const seen=new Set();
   const general=matches.filter(x=>!seen.has(x.entry.id)&&seen.add(x.entry.id)).slice(0,5).map(({entry,lemma,by})=>({...dictionaryEntry(entry,tags,lemma,matchingReading(entry)),matchedBy:by,matchedForm:lemma}));
-  const direct = atlas.lookup(word, requestedReading).filter(row => row.score >= 0).slice(0,5).map(row => {
-    const legacy = general.find(entry => entry.japanese.some(j => !row.reading || j.reading === row.reading));
-    return {...atlas.entry(row, legacy), matchedBy:'exact', matchedForm:word};
-  });
-  const preferred = general.length ? [...general, ...direct.filter(entry => !general.some(other => other.slug === entry.slug))] : direct;
+  // A row paired with a JMdict hit inherits that hit's slug and is already
+  // represented in general. Skip its pitch, frequency and gloss work.
+  const direct = atlas.lookup(word, requestedReading).filter(row => row.score >= 0).slice(0,5)
+    .filter(row => !general.some(entry => entry.japanese.some(j => !row.reading || j.reading === row.reading)))
+    .map(row => ({...atlas.entry(row), matchedBy:'exact', matchedForm:word}));
+  const preferred = [...general, ...direct.filter(entry => !general.some(other => other.slug === entry.slug))];
   const named = options.proper || !preferred.length ? names.lookup(word, options.reading) : [];
   return options.proper ? [...named, ...preferred] : [...preferred, ...named];
 }
@@ -146,15 +147,17 @@ async function searchUncached(query) {
   const { index, forms, words, tags } = await initialize();
   const text = query.normalize('NFKC').trim();
   if (!text || text.length > 120) return [];
-  const atlasRows = atlas.search(text);
   if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) && !atlas.has(text)) {
     const tokens = await analyze(text);
     if (tokens.at(-1)?.pos === 'particle') return [];
   }
-  const atlasResults = atlasRows.map(row => {
-    const legacy = (index.get(row.word) || index.get(row.reading) || []).find(entry => !row.reading || entry.kana.some(k => k.text === row.reading));
-    return atlas.entry(row, legacy ? dictionaryEntry(legacy, tags, row.word, row.reading) : undefined);
-  });
+  // A missing reverse-index term uses up to 15 Atlas rows; mixed results use 10.
+  function atlasResults(limit) {
+    return atlas.search(text).slice(0, limit).map(row => {
+      const legacy = (index.get(row.word) || index.get(row.reading) || []).find(entry => !row.reading || entry.kana.some(k => k.text === row.reading));
+      return atlas.entry(row, legacy ? dictionaryEntry(legacy, tags, row.word, row.reading) : undefined);
+    });
+  }
   const japanese = /[ぁ-ヿ㐀-鿿々]/.test(text);
   const candidates = new Set();
   let phraseLemma = '';
@@ -184,7 +187,7 @@ async function searchUncached(query) {
     const terms = [...new Set(englishTerms(text))];
     if (!terms.length) return [];
     const lists = terms.map(term => englishIndex.get(term));
-    if (lists.some(list => !list)) return [...atlasResults.slice(0,15), ...names.lookup(text)].slice(0,20);
+    if (lists.some(list => !list)) return [...atlasResults(15), ...names.lookup(text)].slice(0,20);
     lists.sort((a, b) => a.size - b.size);
     for (const entry of lists[0]) if (lists.every(list => list.has(entry))) candidates.add(entry);
   }
@@ -197,7 +200,7 @@ async function searchUncached(query) {
     const primary = entry.sense[0]?.gloss.filter(g => g.lang === 'eng').map(g => normalizeEnglish(g.text)) || [];
     return common + (primary[0] === normalized ? 500 + (primary.length === 1 ? 30 : 0) : primary.includes(normalized) ? 400 : definitions.includes(normalized) ? 200 : definitions.some(d => d.startsWith(normalized)) ? 80 : 0);
   };
-  const results = [...candidates].map(entry => ({ entry, score: score(entry) })).sort((a, b) => b.score - a.score || String(a.entry.id).localeCompare(String(b.entry.id))).slice(0, 20).map(({ entry }) => {
+  const results = [...candidates].map(entry => ({ entry, score: score(entry) })).sort((a, b) => b.score - a.score || String(a.entry.id).localeCompare(String(b.entry.id))).slice(0, 10).map(({ entry }) => {
     const result = dictionaryEntry(entry, tags);
     if (!japanese) {
       const relevance = sense => sense.english_definitions.some(d => normalizeEnglish(d) === normalized) ? 2 : sense.english_definitions.some(d => wanted.every(term => englishTerms(d).includes(term))) ? 1 : 0;
@@ -205,7 +208,7 @@ async function searchUncached(query) {
     }
     return result;
   });
-  const combined = [...results.slice(0,10), ...atlasResults.slice(0,10), ...names.lookup(text)];
+  const combined = [...results, ...atlasResults(10), ...names.lookup(text)];
   return combined.filter((entry,index) => combined.findIndex(other => other.slug === entry.slug) === index).slice(0,20);
 }
 const auxiliaries = { ます: 'polite', た: 'past', ない: 'negative', ぬ: 'negative', ん: 'negative', たい: 'desire', れる: 'passive / potential', られる: 'passive / potential', せる: 'causative', させる: 'causative', う: 'volitional', です: 'polite copula', だ: 'copula' };

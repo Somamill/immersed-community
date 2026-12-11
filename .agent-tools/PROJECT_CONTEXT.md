@@ -19,3 +19,5 @@ Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The render
 The Watch tab and wordmark provide the same return-to-Watch action. Re-selecting Watch returns to the top without replacing the current media.
 
 Renderer playback shortcuts respect composition, text editing and native Space activation on focused buttons.
+
+Words search opens the selected entry from its search response. Dictionary activation invalidates in-flight analysis, definitions and context together.

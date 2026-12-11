@@ -827,6 +827,16 @@ dialog::backdrop {
   text-align: left;
   margin: 6px 0;
 }
+.dictionaryHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: .6em;
+  overflow-wrap: anywhere;
+}
+.dictionaryReading {
+  font-size: .88em;
+}
 .dictionaryResult strong,
 .dictionaryResult small {
   display: block;
