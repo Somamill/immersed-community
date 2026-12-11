@@ -150,12 +150,14 @@ test('dictionary meanings retain their first occurrence and expand with Space', 
 test('holding a playback toggle performs one action per physical key press', async ({page}) => {
   await page.goto('/');
   await page.evaluate(() => {
+    window.eval("youtube={getCurrentTime:()=>0,getPlayerState:()=>2,playVideo(){},pauseVideo(){}}");
     const button = document.getElementById('play')!;
     button.dataset.activations = '0';
     button.addEventListener('click', () => {
       button.dataset.activations = String(Number(button.dataset.activations) + 1);
     });
   });
+  await expect(page.locator('#play')).toBeEnabled();
   for (const key of ['k', 'Space']) {
     await page.keyboard.down(key);
     await page.keyboard.down(key);

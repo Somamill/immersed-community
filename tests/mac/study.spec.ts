@@ -146,7 +146,7 @@ test("real morphology, level changes and hover pause/resume share the iOS policy
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator("#status")).toHaveText("Ready when you are");
+  await expect(page.locator("#status")).toBeEmpty();
   await page.evaluate(() => {
     (window as unknown as { eval(s: string): void }).eval(
       `youtube={getCurrentTime:()=>0.2,getPlayerState:()=>window.__paused?2:1,pauseVideo:()=>{window.__paused=true},playVideo:()=>{window.__paused=false}}; cues=[{start:0,end:4,text:'猫は政治について話します。'}]; cueIndex=-1; renderCue();`,
@@ -1294,4 +1294,32 @@ test("find in subtitles works from the study pane and skips to the selected Japa
   await expect(page.locator("#subtitles")).toHaveText("図書 館で会いましょう。");
   expect(await page.evaluate(() => window.eval("window.__time"))).toBeCloseTo(65.015);
   expect(await page.evaluate(() => window.eval("window.__state"))).toBe(2);
+});
+
+test('closing a definition preserves the current word until a confirmed caption change arrives', async ({ page }) => {
+  await page.route('**/api/desktop/levels', route => route.fulfill({json:{}}));
+  await page.goto('/');
+  const result = await page.evaluate(async () => window.eval(`(async () => {
+    const cue = {start: 0, end: 2, text: '猫'};
+    youtube = {getCurrentTime: () => .25, getPlayerState: () => 2, pauseVideo() {}};
+    transcriptKind = 'human';
+    cues = [cue];
+    analysisCache.set('猫', [{word:true, text:'猫', lemma:'猫', start:0, end:1}]);
+    await renderCue(.25);
+    const word = document.querySelector('#subtitles .word');
+    const original = cues;
+    selected = wordTokens.get(word);
+    lookupAnchor = word;
+    closeLookup(false);
+    await renderCue(.25);
+    const stable = original === cues && word === document.querySelector('#subtitles .word');
+    transcriptKind = 'generated';
+    const second = {start:2,end:4,text:'語'};
+    cues.push(second);
+    readingJoins.set(ImmersedReadingCues.groupKey(cues), true);
+    readingJoinsDeferred = true;
+    closeLookup(false);
+    return {stable, text:cues[0].text, count:cues.length};
+  })()`));
+  expect(result).toEqual({stable:true, text:'猫語', count:1});
 });

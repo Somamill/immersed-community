@@ -75,11 +75,11 @@ test('YouTube native fullscreen keeps Immersed captions and suppresses only the 
   const frame = page.frameLocator('#player');
   await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
   const embedded = page.frames().find(child => child.url() === embed)!;
-  await embedded.evaluate(() => {
+  await embedded.evaluate(studyOrigin => {
     (window as any).webkit = {messageHandlers:{immersedPlayer:{postMessage: payload => {
-      window.parent.postMessage({type:'mock-native-shortcut', ...payload}, 'http://127.0.0.1:4777');
+      window.parent.postMessage({type:'mock-native-shortcut', ...payload}, studyOrigin);
     }}}};
-  });
+  }, new URL(page.url()).origin);
   await embedded.addScriptTag({content:fs.readFileSync('desktop/player-bridge.js','utf8')});
   await frame.locator('#playerControl').dblclick();
   expect(await page.evaluate(() => (window as any).fullscreenRequests)).toEqual([]);
@@ -184,7 +184,8 @@ test('transparent fullscreen captions have dark glyph edges on a white video',as
 
 test('lookup motion is brief and respects Reduce Motion',async({page})=>{
  await page.goto('/');await page.evaluate(()=>(window as any).eval("openLookup({text:'文学',lemma:'文学',pos:'noun',reading:'ぶんがく'},true)"));
- expect(await page.locator('#lookup').evaluate(n=>getComputedStyle(n).animationDuration)).toBe('0.12s');
+ const seconds=await page.locator('#lookup').evaluate(n=>parseFloat(getComputedStyle(n).animationDuration));
+ expect(seconds).toBeGreaterThan(0);expect(seconds).toBeLessThanOrEqual(.1);
  await page.emulateMedia({reducedMotion:'reduce'});
  expect(await page.locator('#lookup').evaluate(n=>getComputedStyle(n).animationName)).toBe('none');
 });

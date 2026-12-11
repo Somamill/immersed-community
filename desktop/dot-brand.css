@@ -56,7 +56,8 @@ html[data-dot-theme] .studyHead, html[data-dot-theme] .videoStatus, html[data-do
 html[data-dot-theme] .hint, html[data-dot-theme] .studyHead span, html[data-dot-theme] .discoveryIntro p, html[data-dot-theme] .recentMeaning, html[data-dot-theme] body.light .recentMeaning { color: var(--dot-secondaryText); }
 html[data-dot-theme] .reading, html[data-dot-theme] .understanding, html[data-dot-theme] .word rt, html[data-dot-theme] body.light .word rt { color: var(--dot-accent); }
 html[data-dot-theme] .iconButton, html[data-dot-theme] body.light .iconButton { background: var(--dot-surface); border-color: var(--dot-border); color: var(--dot-text); }
-html[data-dot-theme] .iconButton.active, html[data-dot-theme] .iconButton[aria-pressed="true"] { background: var(--dot-accent); color: var(--dot-on-accent); }
+html[data-dot-theme] body .iconButton:is(.active, [aria-pressed="true"]), html[data-dot-theme] body.light .iconButton:is(.active, [aria-pressed="true"]) { background: var(--dot-accent); color: var(--dot-on-accent); }
+html[data-dot-theme] body button:disabled { opacity: .55; cursor: not-allowed; }
 html[data-dot-theme] .controls, html[data-dot-theme] .speedMenu, html[data-dot-theme] body.light .speedMenu { background: var(--dot-surface); border-color: var(--dot-border); }
 html[data-dot-theme] .discoveryEyebrow { display: none; }
 html[data-dot-theme] .dot-suite { border-bottom: 1px solid var(--dot-border); margin-bottom: 16px; padding-bottom: 8px; }

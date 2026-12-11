@@ -5,6 +5,8 @@ export default defineConfig({
     { name: "webkit", use: { browserName: "webkit" } },
   ],
   testDir: "./tests/mac",
+  // Keep the running media library outside the directory Playwright clears.
+  outputDir: "./test-results/mac-browser",
   testMatch: "**/*.spec.ts",
   workers: 1,
   use: {
