@@ -132,6 +132,8 @@ Model: [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-25
 
 ## Subtitle navigation and on-screen captions
 
+Press Space to activate a focused toolbar button or expand **More meanings** in a dictionary entry. Repeated definitions appear once, in dictionary order. While editing text, playback shortcuts leave keystrokes with the editor.
+
 Previous/next controls and arrow keys move to adjacent complete subtitle blocks. The current block is not restarted on Back. A floating lookup card keeps the subtitle layout stable, keeps its actions in view and resumes only playback paused by that lookup. Fullscreen includes the same subtitle words, lookup card and speed control.
 
 On the Mac, **Read captions from video** can compare generated YouTube subtitles with Japanese text burned into the source video. Apple Vision reads the bottom caption strip from three small source-frame samples, avoiding dense signage and book-cover text elsewhere in the frame. Matching requires sufficient Japanese text, similar pronunciation and two matching high-confidence observations, or three lower-confidence observations. When a creator caption spans multiple speech blocks, a strongly matching prefix/suffix at word boundaries can correct the current block without displaying the following words early. Unrelated titles and unmatched/unclear text are ignored. Acoustic text and timing are retained, and accepted caption text is cached locally for replay. The normal dictionary and playback do not wait for this background check. Frame access can fail on restricted videos, and creator captions/OCR can also be imperfect. Videos without usable on-screen text continue to use speech recognition.

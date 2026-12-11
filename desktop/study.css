@@ -702,6 +702,13 @@ dialog::backdrop {
 .dictionarySense p {
   margin-top: 3px;
 }
+.dictionaryEntry summary {
+  cursor: pointer;
+}
+.dictionaryEntry summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 .dictionaryEntry details {
   margin: 8px 0;
 }

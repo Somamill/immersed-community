@@ -17,3 +17,5 @@ Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The render
 ## Home and Library navigation
 
 The Watch tab and wordmark provide the same return-to-Watch action. Re-selecting Watch returns to the top without replacing the current media.
+
+Renderer playback shortcuts respect composition, text editing and native Space activation on focused buttons.

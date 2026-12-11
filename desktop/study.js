@@ -1368,7 +1368,13 @@ function renderDefinitions() {
       row.append(el("p", sense.english_definitions.join("; ")));
       return row;
     };
-    const unique = senses.filter((sense, i) => senses.findIndex(other => other.english_definitions.join("; ") === sense.english_definitions.join("; ")) === i);
+    const seenDefinitions = new Set();
+    const unique = senses.filter(sense => {
+      const text = sense.english_definitions.join("; ");
+      if (seenDefinitions.has(text)) return false;
+      seenDefinitions.add(text);
+      return true;
+    });
     for (const sense of unique.slice(0, 3)) box.append(meaning(sense));
     if (unique.length > 3) {
       const more = el("details");
@@ -2901,16 +2907,18 @@ $("settingsInput").onchange = async () => {
   }
 };
 document.addEventListener("keydown", (e) => {
-  if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && source && cues.length &&
-      !e.target.closest?.('input,textarea,select,[contenteditable="true"]') && !$("panel").open && $("discovery").hidden) {
+  if (e.defaultPrevented || e.isComposing) return;
+  const editing = e.target.isContentEditable || e.target.closest?.('input,textarea,select');
+  if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && source && cues.length &&
+      !editing && !$("panel").open && $("discovery").hidden) {
     e.preventDefault(); findInSubtitles(); return;
   }
-  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing && ["ArrowLeft", "ArrowRight"].includes(e.key) &&
-      !e.target.closest?.('input,textarea,select,[contenteditable="true"]') && !$("panel").open) {
+  if (e.altKey && !e.ctrlKey && !e.metaKey && ["ArrowLeft", "ArrowRight"].includes(e.key) &&
+      !editing && !$("panel").open) {
     e.preventDefault(); navigateWord(e.key === "ArrowLeft" ? -1 : 1); return;
   }
-  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat &&
-      !e.target.closest?.('input,textarea,select,[contenteditable="true"]') && !$("panel").open &&
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat &&
+      !editing && !$("panel").open &&
       window.immersedWordShortcut(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
 
   if (
@@ -2919,7 +2927,7 @@ document.addEventListener("keydown", (e) => {
     !e.ctrlKey &&
     !e.altKey &&
     $("discovery").hidden &&
-    !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)
+    !editing && !$("panel").open
   ) {
     e.preventDefault();
     void toggleFullscreen().catch(() => {});
@@ -2938,13 +2946,15 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (
-    ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName) ||
+    editing ||
     e.metaKey ||
     e.ctrlKey ||
     $("panel").open ||
     !$("discovery").hidden
   )
     return;
+  // Let focused controls handle their own Space activation.
+  if (e.code === "Space" && e.target.closest?.("button, [role=button], summary")) return;
   if (e.code === "Space" || e.key.toLowerCase() === "k") {
     e.preventDefault();
     $("play").click();
@@ -2954,7 +2964,7 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "ArrowRight") {
     e.preventDefault();
     skip(1);
-  } else if (e.key.toLowerCase() === "r" && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.target.closest?.('[contenteditable="true"]')) {
+  } else if (e.key.toLowerCase() === "r" && !e.altKey && !e.shiftKey && !e.repeat) {
     e.preventDefault(); replaySubtitle();
   } else if (e.key.toLowerCase() === "j") skip(-1);
   else if (e.key.toLowerCase() === "l") skip(1);
