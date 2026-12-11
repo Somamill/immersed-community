@@ -6,22 +6,30 @@ const { grammarEntry } = require('./grammar.cjs');
 const pitch = require('./pitch.cjs');
 const atlas = require('./atlas.cjs');
 const { verbForms } = require('./verb-forms.cjs');
-let ready;
-let englishIndex;
+let dictionaryReady;
+let tokenizerReady;
+const englishMatches = new Map();
 const normalizeEnglish = text => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/^(?:to|an?|the)\s+/, '').replace(/\s+/g, ' ').trim();
 const englishTerms = text => normalizeEnglish(text).match(/[a-z0-9]+/g) || [];
 const hira = text => (text || '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
 const posLabels = { 名詞: 'noun', 動詞: 'verb', 形容詞: 'adjective', 助詞: 'particle', 助動詞: 'auxiliary', 副詞: 'adverb', 接続詞: 'conjunction', 連体詞: 'determiner', 記号: 'punctuation', 接頭詞: 'prefix', 感動詞: 'interjection', フィラー: 'interjection' };
+function loadTokenizer() {
+  if (!tokenizerReady) {
+    const dicPath = path.join(path.dirname(require.resolve('kuromoji/package.json')), 'dict');
+    tokenizerReady = new Promise((resolve, reject) => {
+      kuromoji.builder({ dicPath }).build((error, value) => error ? reject(error) : resolve(value));
+    }).catch(error => { tokenizerReady = undefined; throw error; });
+  }
+  return tokenizerReady;
+}
 async function initialize() {
-  if (!ready) ready = (async () => {
-    // Load morphology and dictionary data together so the first cue waits
-    // for the slower of the two reads instead of waiting for both in sequence.
-    const [dictionaryJson, tokenizer] = await Promise.all([
-      fs.promises.readFile(path.join(require('./data-path.cjs'), 'jmdict.json'), 'utf8'),
-      new Promise((resolve, reject) => kuromoji.builder({ dicPath: path.join(path.dirname(require.resolve('kuromoji/package.json')), 'dict') })
-        .build((error, value) => error ? reject(error) : resolve(value))),
-    ]);
-    const dictionary = JSON.parse(dictionaryJson);
+  const [dictionary, tokenizer] = await Promise.all([loadDictionary(), loadTokenizer()]);
+  return { ...dictionary, tokenizer };
+}
+async function loadDictionary() {
+  if (!dictionaryReady) dictionaryReady = (async () => {
+    const file = path.join(require('./data-path.cjs'), 'jmdict.json');
+    const dictionary = JSON.parse(await fs.promises.readFile(file, 'utf8'));
     const index = new Map();
     for (const entry of dictionary.words) {
       for (const form of new Set([...entry.kanji, ...entry.kana].map(k => k.text))) {
@@ -59,9 +67,9 @@ async function initialize() {
         if(stem){const values=stems.get(stem)||[];if(!values.some(x=>x.entry.id===entry.id))values.push({entry,lemma:text});stems.set(stem,values);}
       }
     }
-    return { index, forms: [...index.keys()].sort(), words: dictionary.words, tokenizer, stems, spoken, tags: dictionary.tags };
-  })().catch(error => { ready = null; throw error; });
-  return ready;
+    return { index, forms: [...index.keys()].sort(), words: dictionary.words, stems, spoken, tags: dictionary.tags };
+  })().catch(error => { dictionaryReady = undefined; throw error; });
+  return dictionaryReady;
 }
 function dictionaryEntry(entry, tags, preferred = '', preferredReading = '') {
   const kanji=entry.kanji.find(k=>k.text===preferred)?.text;
@@ -102,7 +110,7 @@ async function lookupUncached(word, options = {}) {
   word=word.normalize('NFKC').trim().replace(/[!！?？。、…]+$/u, '');
   const grammatical = grammarEntry(word, options);
   if (grammatical) return [grammatical];
-  const { index, tags, stems, tokenizer, spoken } = await initialize();
+  const { index, tags, stems, spoken } = await loadDictionary();
   // A lone katakana syllable can be a broken speech-recognition fragment.
   // Falling back to its hiragana reading would surface unrelated rare kanji
   // as if they were confirmed words (e.g. ヤ -> 冶, "melting").
@@ -123,7 +131,7 @@ async function lookupUncached(word, options = {}) {
       matches=(index.get(tokens[0].lemma)||[]).map(entry=>({entry,lemma:tokens[0].lemma,by:tokens[0].match==='reading'?'reading':'inflection'}));
   }
   if(!matches.length&&!options.proper){
-    const reading=hira(options.reading||tokenizer.tokenize(word).map(t=>t.reading==='*'?t.surface_form:t.reading||t.surface_form).join(''));
+    const reading=hira(options.reading||(await loadTokenizer()).tokenize(word).map(t=>t.reading==='*'?t.surface_form:t.reading||t.surface_form).join(''));
     if(reading&&reading!==word)matches=(index.get(reading)||[]).map(entry=>({entry,lemma:entry.kanji[0]?.text||reading,by:'reading'}));
     if(!matches.length&&reading)matches=(stems.get(reading)||[]).map(x=>({...x,by:'reading'}));
   }
@@ -144,14 +152,36 @@ async function lookupUncached(word, options = {}) {
   const named = options.proper || !preferred.length ? names.lookup(word, options.reading) : [];
   return options.proper ? [...named, ...preferred] : [...preferred, ...named];
 }
+// Index the requested English terms together. The first German search can then
+// return Atlas matches without constructing postings for every word in JMdict.
+function englishEntriesFor(words, terms) {
+  const missing = new Map(terms.filter(term => !englishMatches.has(term)).map(term => [term, new Set()]));
+  if (missing.size) {
+    // Terms contain only ASCII letters/digits. Include non-ASCII glosses here
+    // because normalization can match an accented or compatibility character.
+    const candidate = new RegExp([...missing.keys(), '[^\\x00-\\x7f]'].join('|'), 'i');
+    for (const entry of words) {
+      for (const sense of entry.sense) {
+        for (const gloss of sense.gloss) {
+          if (gloss.lang !== 'eng' || !candidate.test(gloss.text)) continue;
+          for (const term of englishTerms(gloss.text)) missing.get(term)?.add(entry);
+        }
+      }
+    }
+    for (const [term, entries] of missing) englishMatches.set(term, entries);
+  }
+  const lists = terms.map(term => englishMatches.get(term));
+  while (englishMatches.size > 128) englishMatches.delete(englishMatches.keys().next().value);
+  return lists;
+}
 const searchCache = new Map();
 function search(query) {
   return remember(searchCache, query.normalize('NFKC').trim(), () => searchUncached(query), 120);
 }
 async function searchUncached(query) {
-  const { index, forms, words, tags } = await initialize();
   const text = query.normalize('NFKC').trim();
   if (!text || text.length > 120) return [];
+  const { index, forms, words, tags } = await loadDictionary();
   const atlasRows = atlas.search(text);
   if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) && !atlas.has(text)) {
     const tokens = await analyze(text);
@@ -180,17 +210,10 @@ async function searchUncached(query) {
     while (low < high) { const mid = (low + high) >>> 1; if (forms[mid] < text) low = mid + 1; else high = mid; }
     for (let i = low; i < forms.length && forms[i].startsWith(text) && candidates.size < 150; i++) for (const entry of index.get(forms[i])) candidates.add(entry);
   } else {
-    if (!englishIndex) {
-      englishIndex = new Map();
-      for (const entry of words) {
-        const terms = new Set(entry.sense.flatMap(s => s.gloss.filter(g => g.lang === 'eng').flatMap(g => englishTerms(g.text))));
-        for (const term of terms) { if (!englishIndex.has(term)) englishIndex.set(term, new Set()); englishIndex.get(term).add(entry); }
-      }
-    }
     const terms = [...new Set(englishTerms(text))];
     if (!terms.length) return [];
-    const lists = terms.map(term => englishIndex.get(term));
-    if (lists.some(list => !list)) return [...atlasResults.slice(0,15), ...names.lookup(text)].slice(0,20);
+    const lists = englishEntriesFor(words, terms);
+    if (lists.some(list => !list.size)) return [...atlasResults.slice(0,15), ...names.lookup(text)].slice(0,20);
     lists.sort((a, b) => a.size - b.size);
     for (const entry of lists[0]) if (lists.every(list => list.has(entry))) candidates.add(entry);
   }
@@ -382,7 +405,7 @@ async function analyzeUncached(text, grouped = true) {
   return result;
 }
 async function homophones(word, reading) {
-  const { index, tags } = await initialize();
+  const { index, tags } = await loadDictionary();
   const canonical = index.get(word) || [];
   const readings = new Set(canonical.flatMap(e => e.kana.filter(k => !k.appliesToKanji || k.appliesToKanji.includes('*') || k.appliesToKanji.includes(word)).map(k => k.text)).filter(r => r === hira(reading)));
   if (!readings.size || !canonical.some(e => e.kanji.some(k => k.text === word))) return [];
@@ -465,4 +488,4 @@ async function contextPhrasesUncached(sentence, start, end) {
   return [...results.values()].sort((a, b) => b.form.length - a.form.length).slice(0, 3);
 }
 function refreshDictionary() { atlas.reload(); lookupCache.clear(); analysisCache.clear(); phraseCache.clear(); searchCache.clear(); }
-module.exports = { refreshDictionary, initialize, lookup, search, analyze, homophones, contextPhrases };
+module.exports = { refreshDictionary, initialize, loadDictionary, lookup, search, analyze, homophones, contextPhrases };
