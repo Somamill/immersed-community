@@ -68,7 +68,13 @@ test("lookup stays under a stationary cursor and playback skips redundant contro
   await expect(page.locator("#lookup")).not.toHaveClass(/show/);
 });
 
-test("logo returns home and YouTube fullscreen keeps outlined subtitles centered below the embed", async ({ page }) => {
+test("wordmark returns to Watch and YouTube fullscreen keeps outlined subtitles centered below the embed", async ({ page }) => {
+  let allowAnalysis!: () => void;
+  const analysisGate = new Promise<void>(resolve => { allowAnalysis = resolve; });
+  await page.route("**/api/immersion/analyze?*", async route => {
+    await analysisGate;
+    await route.continue();
+  });
   await page.route("**/api/desktop/search?*", route => route.fulfill({json:{videos:[]}}));
   await page.goto("/");
   await page.evaluate(() => window.eval(`
@@ -80,13 +86,17 @@ test("logo returns home and YouTube fullscreen keeps outlined subtitles centered
   `));
   const line = page.locator("#fullscreenStudy .line");
   await expect(line).toHaveCSS("-webkit-text-stroke-width", "2px");
+  await expect(line).toHaveText("“転花 ”技術と「霊花」");
+  allowAnalysis();
+  const word = page.getByRole("button", {name:"Look up 転花", exact:true});
+  await word.waitFor();
   await expect(page.locator("#fullscreenStudy #subtitles")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const [player, study, caption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#fullscreenStudy").boundingBox(), line.boundingBox()]);
   expect(player!.width).toBeCloseTo(study!.width, 0);
   expect(player!.y + player!.height).toBeLessThanOrEqual(study!.y + 1);
   expect(caption!.x + caption!.width / 2).toBeCloseTo(player!.x + player!.width / 2, 0);
   await expect(page.locator("#controls")).toBeHidden();
-  await page.getByRole("button", {name:"Look up 転花", exact:true}).press("Enter");
+  await word.press("Enter");
   await expect(page.locator("#definitions")).toContainText("may be a name or a term coined for the video");
   const [expandedPlayer, lookup, sameCaption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#lookup").boundingBox(), line.boundingBox()]);
   expect(expandedPlayer!.y + expandedPlayer!.height).toBeLessThan(lookup!.y);
@@ -99,7 +109,7 @@ test("logo returns home and YouTube fullscreen keeps outlined subtitles centered
 });
 
 test("long automatic captions stay readable and copy without ruby readings", async ({ page }) => {
-  const caption = "いいことと悪いことは半分ずつ。うまくいかないことがあっても、いつまでも落ち込むことはないですね。";
+  const caption = "いいことと悪いことは半分ずつ。うまくいかないことがあっても、いつまでも落ち込むことはないですね。次の休みは、近くの公園までゆっくり散歩してみようと思っています。";
   await page.goto("/");
   await page.evaluate(text => (window as any).eval(`
     youtube={getCurrentTime:()=>window.__time,getPlayerState:()=>2};
@@ -112,7 +122,7 @@ test("long automatic captions stay readable and copy without ruby readings", asy
     void renderCue();
   `), caption);
   await expect(page.getByRole("button", {name:"Look up 落ち込む", exact:true}).locator("rt")).toHaveText("おちこむ");
-  await page.evaluate(() => { (window as any).__time=241; });
+  await page.evaluate(() => (window as any).eval("window.__time=241; renderCue()"));
   await expect(page.locator("#subtitles .line")).toBeVisible();
   const copy = await page.locator("#subtitles .line").evaluate(line => {
     const range = document.createRange();
@@ -128,7 +138,7 @@ test("long automatic captions stay readable and copy without ruby readings", asy
   await page.getByRole("button", {name:"Look up 半分", exact:true}).press("Enter");
   await expect(page.locator("#definitions .dictionarySense p").first()).toHaveCSS("white-space", "pre-line");
   await page.getByRole("button", {name:"Close lookup", exact:true}).press("Enter");
-  await page.evaluate(() => { (window as any).__time=246; });
+  await page.evaluate(() => (window as any).eval("window.__time=246; renderCue()"));
   await expect(page.locator("#subtitles")).toBeEmpty();
 });
 
@@ -825,7 +835,8 @@ test("opening a video clears its URL and saving offline keeps playback in place"
   await page.locator("#search").getByRole("button").click();
   await expect(page.locator("#query")).toHaveValue("");
   await expect.poll(() => page.evaluate(() => window.eval("cues.length"))).toBe(1);
-  await expect(page.locator(".studyHead")).toHaveText("Watch & read");
+  await expect(page.locator(".studyHead strong")).toHaveText("Watch & read");
+  await expect(page.getByRole("button", {name:"Find in subtitles"})).toBeEnabled();
   await expect(page.locator("#status")).toBeEmpty();
   await page.getByRole("button",{name:"Save video for offline playback",exact:true}).click();
   await expect(page.locator("#downloadLabel")).toHaveText("Saved offline ✓");

@@ -149,6 +149,7 @@ test('Netflix displayed captions override track-clock drift and clear immediatel
 });
 
 test('Netflix fullscreen keeps lookup available and hides browsing and transport chrome',async({page})=>{
+  await page.clock.install();
   await page.addInitScript(()=>{(window as any).__commands=[];(window as any).webkit={messageHandlers:{immersed:{postMessage:(x:any)=>(window as any).__commands.push(x)}}};});
   await page.goto('/');await page.getByRole('button',{name:'Netflix',exact:true}).click();
   await page.setViewportSize({width:960,height:520});
@@ -164,12 +165,20 @@ test('Netflix fullscreen keeps lookup available and hides browsing and transport
   await expect(page.locator('#definitions')).toContainText(/Politik|politic|government/);
   await expect(page.getByRole('button',{name:'Save word',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>(window as any).__commands)).toContainEqual({action:'netflixLookup',open:true});
-  await page.keyboard.press('Escape');await expect(page.locator('#lookup')).not.toHaveClass(/show/);
+  await page.keyboard.press('Escape');
+  await page.clock.runFor(250);
+  await expect(page.locator('#lookup')).not.toHaveClass(/show/);
   await page.keyboard.press('Escape');
   expect(await page.evaluate(()=>(window as any).__commands)).toContainEqual({action:'netflixFullscreen'});
 });
 
 test('Netflix fullscreen keeps the complete cue and the dictionary readable when the viewport expands', async ({page}) => {
+  let releaseLevels!: () => void;
+  const levelsReady = new Promise<void>(resolve => { releaseLevels = resolve; });
+  await page.route('**/api/desktop/levels*', async route => {
+    await levelsReady;
+    await route.continue();
+  });
   await page.addInitScript(() => {
     (window as any).__commands = [];
     (window as any).webkit = {messageHandlers: {immersed: {postMessage: (command: object) => (window as any).__commands.push(command)}}};
@@ -185,12 +194,14 @@ test('Netflix fullscreen keeps the complete cue and the dictionary readable when
   await page.evaluate(() => (window as any).immersedNetflixFullscreen(true));
   expect(await page.evaluate(() => (window as any).__commands)).toContainEqual({action: 'netflixLookup', open: true});
   await expect(page.locator('#definitions')).toContainText(/fair|square|ehrlich|fairness/i);
+  releaseLevels();
+  await expect.poll(() => page.evaluate(() => window.eval('Object.keys(levels).length'))).toBeGreaterThan(0);
   for (const height of [440, 620]) {
     await page.setViewportSize({width: 520, height});
     await expect.poll(async () => {
       const card = await page.locator('#lookup').boundingBox();
       const cue = await page.locator('#subtitles .line').boundingBox();
-      return cue!.y - (card!.y + card!.height);
+      return cue && card ? cue.y - (card.y + card.height) : -Infinity;
     }).toBeGreaterThanOrEqual(5);
     await expect(page.locator('#definitions')).toBeInViewport({ratio: 0.2});
     await expect(page.getByRole('button', {name: 'Save word', exact: true})).toBeEnabled();

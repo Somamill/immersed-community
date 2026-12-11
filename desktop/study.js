@@ -1033,9 +1033,10 @@ async function renderCue(t = currentTime()) {
   }
   refineNearCue(i);
   const text = cue.text;
+  const lineClass = cue.uncertain ? "line uncertain" : "line";
   let tokens = analysisCache.get(text);
   if (!tokens) {
-    $("subtitles").textContent = text;
+    $("subtitles").replaceChildren(el("div", text, lineClass));
     try {
       tokens = await analyze(text);
     } catch {
@@ -1045,11 +1046,7 @@ async function renderCue(t = currentTime()) {
     }
   }
   if (generation !== renderGeneration) return;
-  const line = el(
-    "div",
-    null,
-    "line" + (cue.uncertain ? " uncertain" : ""),
-  );
+  const line = el("div", null, lineClass);
   const boundaries = new Set([text.length]);
   for (const { index } of captionGraphemes.segment(text)) boundaries.add(index);
   let offset = 0;
@@ -1084,7 +1081,8 @@ async function renderCue(t = currentTime()) {
     } else button.textContent = token.text;
     wordTokens.set(button, token);
     button.dataset.lemma = token.lemma; button.dataset.wordState = extras.wordStates[token.lemma] || familiarity(token);
-    button.onclick = () => openLookup(token, false, button);
+    // Keyboard activation has no pointer to keep over the caption or its definition.
+    button.onclick = event => openLookup(token, event.detail === 0, button);
     button.onmouseenter = () => {
       clearTimeout(leaveTimer); leaveTimer = null;
       cancelLookupHover();
@@ -1234,7 +1232,7 @@ async function openLookup(token, pinned = false, anchor = null) {
   cancelLookupHover();
   lookupAnchor = anchor || lookupAnchor;
   clearTimeout(leaveTimer); leaveTimer = null;
-  if (selected === token) { positionLookup(); return; }
+  if (selected === token && (!pinned || lookupPinned)) { positionLookup(); return; }
   if (!selected) {
     resumeAfterLookup = resumePending || playbackWasRunning();
     if (pinned || extras.pauseOnHover) pauseForLookup();
@@ -2903,7 +2901,11 @@ document.addEventListener("pointerdown", event => {
   if (!event.target.closest(".speedControl")) closeSpeedMenu();
   if (selected && !event.target.closest("#lookup, .word")) closeLookup();
 });
-$("closeLookup").onclick = () => { hoverCooldownUntil = performance.now() + 350; closeLookup(); };
+function dismissLookup() {
+  hoverCooldownUntil = performance.now() + 350;
+  closeLookup();
+}
+$("closeLookup").onclick = dismissLookup;
 $("lookup").onmouseenter = () => { clearTimeout(leaveTimer); leaveTimer = null; };
 $("lookup").onmouseleave = scheduleLookupLeave;
 $("known").onclick = () => { if (selected) setWordState(familiarity(selected) === "known" ? "unknown" : "known"); };
@@ -3020,7 +3022,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") {
     if (!$("speedMenu").hidden) { closeSpeedMenu(); $("speed").focus(); return; }
-    if (selected) { closeLookup(); return; }
+    if (selected) { dismissLookup(); return; }
     if (netflix && document.body.classList.contains("netflixFocus")) { e.preventDefault(); toggleFullscreen(); return; }
     if (nativeYouTubeFullscreen || document.fullscreenElement) {
       e.preventDefault();
@@ -3097,6 +3099,8 @@ requestAnimationFrame(tick);
 api("desktop/levels")
   .then((data) => {
     levels = data;
+    // Closing the lookup refreshes this cue with the newly loaded word levels.
+    if (lookupAnchor) return;
     cueIndex = -1;
     void renderCue();
   })
