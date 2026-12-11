@@ -191,7 +191,11 @@ test('lookup motion is brief and respects Reduce Motion',async({page})=>{
 });
 
 test("the community palette uses green surfaces, accents and controls in both appearances", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 820 });
   await page.goto("/");
+  await expect(page.locator(".videoFooter")).toBeHidden();
+  for (const id of ["play", "previous", "next", "replay"])
+    await expect(page.locator("#" + id)).toBeDisabled();
   for (const [dark, background, surface, accent] of [
     [true, "rgb(16, 25, 19)", "rgb(25, 38, 30)", "rgb(182, 227, 196)"],
     [false, "rgb(243, 248, 242)", "rgb(252, 254, 252)", "rgb(66, 104, 75)"],
@@ -202,5 +206,7 @@ test("the community palette uses green surfaces, accents and controls in both ap
     await expect(page.locator("header")).toHaveCSS("background-color", surface);
     await expect(page.locator("#play")).toHaveCSS("background-color", accent);
     await expect(page.locator("#speechBar")).toHaveCSS("accent-color", accent);
+    await expect(page.locator("#watchButton")).toHaveCSS("background-color", accent);
+    await expect(page.locator("#wordsButton")).toHaveCSS("background-color", surface);
   }
 });

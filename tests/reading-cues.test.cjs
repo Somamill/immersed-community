@@ -5,6 +5,7 @@ test('only confirmed joins preserve the complete glyph sequence and outer audio 
  assert.equal(reading.candidate(a,b),true);
  const cues=[a,b];
  assert.equal(reading.apply(cues,new Map()),cues);
+ assert.equal(reading.apply(cues,new Map([["unrelated",true]])),cues);
  assert.equal(reading.apply(cues,new Map([[reading.key({...a,start:0},b),true]])),cues);
  assert.deepEqual(reading.apply([a,b],new Map([[reading.key(a,b),true]])),[{...a,end:b.end,text:a.text+b.text,readingParts:2}]);
  assert.equal(reading.candidate({...a,hardEnd:true},b),false);

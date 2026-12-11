@@ -1323,3 +1323,36 @@ test('closing a definition preserves the current word until a confirmed caption 
   })()`));
   expect(result).toEqual({stable:true, text:'猫語', count:1});
 });
+
+test('a screen correction already in flight waits for the reader to dismiss the definition', async ({page}) => {
+  let allowResponse!: () => void;
+  const hold = new Promise<void>(resolve => { allowResponse = resolve; });
+  await page.route('**/api/immersion/screen-caption?*', async route => {
+    await hold;
+    await route.fulfill({json:{match:{text:'犬'}}});
+  });
+  await page.goto('/');
+  const pending = page.waitForRequest('**/api/immersion/screen-caption?*');
+  await page.evaluate(() => window.eval(`
+    youtube={getCurrentTime:()=>.25,getPlayerState:()=>2,pauseVideo(){}};
+    source={type:'youtube',id:'original'};
+    cues=[{start:0,end:4,text:'猫'}];
+    analysisCache.set('猫',[{word:true,text:'猫',lemma:'猫',start:0,end:1}]);
+    const frameKey=requestGeneration+':'+screenCaptionKey(cues[0]);
+    screenFrames.set(frameKey,{cue:cues[0],original:'猫',text:'犬',confirmations:1});
+    void renderCue(.25);
+    window.pendingFrame=window.immersedVideoText(frameKey,['犬']);
+    void 0;
+  `));
+  await pending;
+  try {
+    const word = page.getByRole('button',{name:'Look up 猫',exact:true});
+    await word.focus();
+    await word.press('Enter');
+    await expect(page.locator('#lookupWord')).toHaveText('猫');
+  } finally { allowResponse(); }
+  await page.evaluate(() => (window as any).pendingFrame);
+  await expect(page.locator('#subtitles')).toContainText('猫');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#subtitles')).toContainText('犬');
+});

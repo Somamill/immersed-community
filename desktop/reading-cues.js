@@ -39,10 +39,16 @@
   }
   function apply(cues, joins) {
     if (!joins.size) return cues;
+    // Only cues at the start of a confirmed group need candidate slices.
     const starts = new Set();
     for (const [key, confirmed] of joins) {
-      if (confirmed) starts.add(JSON.parse(key)[0][0]);
+      if (confirmed !== true) continue;
+      try {
+        const start = JSON.parse(key)?.[0]?.[0];
+        if (Number.isFinite(start)) starts.add(start);
+      } catch { /* An unrecognized key cannot match a cue group. */ }
     }
+    if (!starts.size) return cues;
     for (let i = 0; i < 3; i++) {
       const next = pass(cues, joins, starts);
       if (next === cues) break;
