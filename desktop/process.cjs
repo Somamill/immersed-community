@@ -45,7 +45,11 @@ function run(file, args, { signal, timeout = 0, maxBuffer = 1024 * 1024, env } =
       signal?.removeEventListener("abort", aborted);
       const output = { stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") };
       if (error) reject(error);
-      else if (code !== 0) reject(Error(output.stderr.trim().slice(-240) || "The local tool failed: " + file));
+      else if (code !== 0) {
+        const failure = Error(output.stderr.trim().slice(-240) || "The local tool failed: " + file);
+        Object.defineProperties(failure, { tool: { value: file }, stderr: { value: output.stderr } });
+        reject(failure);
+      }
       else resolve(output);
     });
   });

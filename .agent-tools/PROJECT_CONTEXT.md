@@ -20,4 +20,12 @@ The Watch tab and wordmark provide the same return-to-Watch action. Re-selecting
 
 Renderer playback shortcuts respect composition, text editing and native Space activation on focused buttons.
 
-Words search opens the selected entry from its search response. Dictionary activation invalidates in-flight analysis, definitions and context together.
+The localhost API distinguishes yt-dlp verification and HTTP 429 errors from recognition failures. Keep complete subprocess diagnostics internal. A blocked YouTube subtitle request keeps any usable captions and backs off without immediately requesting audio from the same provider.
+
+Caption analysis prepares the next line without issuing dictionary requests for unread words. Cached analysis renders lookup targets without a plain-text redraw. Hover starts one word lookup during its dwell, while phrase and context work reuse bounded caches. The Netflix renderer indexes normalized text for complete tracks and resolves repeated captions by the playback clock.
+
+Long automatic YouTube cues can stay on screen briefly after their source end for reading and lookup. This display allowance respects the next cue and explicit clears. Seeking, replay, and pause-on-subtitle still use the source timing. Copying from the subtitle area omits ruby readings and keeps the written cue.
+
+On macOS, YouTube study fullscreen uses AppKit so keyboard commands and double-clicks on the picture can enter or exit fullscreen from inside the embed. The outlined Immersed subtitles are centered directly below the full-width player. The study area expands upward for lookup and leaves YouTube’s playback controls unobstructed. Immersed’s keyboard shortcuts remain available in fullscreen. The YouTube frame bridge suppresses the CC layer only during study fullscreen. Verified on-screen captions can repair a shorter ASR cue when the longer creator caption contains matching text on both sides of the error.
+
+Words search opens the selected dictionary entry directly, including for homographs. Dictionary activation clears pending lexical requests and refreshes the current caption and lookup.

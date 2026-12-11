@@ -84,7 +84,11 @@ class SpeechContextTest(unittest.TestCase):
         from unittest.mock import patch
         calls=[]
         stub=types.SimpleNamespace(transcribe=lambda *a,**kw: calls.append(kw) or {'segments':[]})
-        with patch.dict(sys.modules,{'mlx_whisper':stub}),patch('platform.machine',return_value='arm64'),patch.dict(os.environ,{'IMMERSED_SPEECH_CONTEXT':'詩人\n'+('名前'*200)}):
+        with patch.dict(sys.modules, {'mlx_whisper': stub}), \
+                patch.object(transcribe.platform, 'system', return_value='Darwin'), \
+                patch.object(transcribe.platform, 'machine', return_value='arm64'), \
+                patch.object(transcribe, '_loaded_quality', None), \
+                patch.dict(os.environ, {'IMMERSED_SPEECH_CONTEXT': '詩人\n' + ('名前' * 200)}):
             transcribe.recognizer()('sample.wav')
             self.assertLessEqual(len(calls[-1]['initial_prompt']),160)
             self.assertNotIn('\n',calls[-1]['initial_prompt'])

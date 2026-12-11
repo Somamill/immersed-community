@@ -180,6 +180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     var netflixSplit: NSSplitView?
     var netflixFocus: NetflixFocusView?
     var netflixWasFullscreen = false
+    var youtubeStudyFullscreen = false
+    var youtubeWasFullscreen = false
+    var youtubeEnteringFullscreen = false
     let home = ProcessInfo.processInfo.environment["IMMERSED_APP_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Immersed Mac")
     let servicePort = ProcessInfo.processInfo.environment["IMMERSED_MAC_PORT"].flatMap(UInt16.init).flatMap { $0 == 0 ? nil : $0 } ?? 4765
@@ -431,8 +434,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         if message.name == "immersedPlayer" {
             guard message.webView === web, ["www.youtube.com", "www.youtube-nocookie.com"].contains(message.frameInfo.request.url?.host ?? ""),
                   message.frameInfo.request.url?.path.hasPrefix("/embed/") == true,
-                  let object = message.body as? [String: Any], let direction = object["direction"] as? Int, [-1,1].contains(direction) else { return }
-            web.evaluateJavaScript("window.immersedPlayback?.('skip',\(direction))", completionHandler: nil)
+                  let object = message.body as? [String: Any] else { return }
+            if let direction = object["direction"] as? Int, [-1,1].contains(direction) {
+                web.evaluateJavaScript("window.immersedPlayback?.('skip',\(direction))", completionHandler: nil)
+            } else if let exit = object["exitFullscreen"] as? Bool {
+                web.evaluateJavaScript("window.immersedYouTubeFullscreenShortcut?.(\(exit))", completionHandler: nil)
+            }
             return
         }
         if message.name == "immersedNetflix" {
@@ -485,6 +492,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             UserDefaults.standard.set(values, forKey: "studyStorageBackup")
         } else if action == "netflixFullscreen" {
             toggleNetflixFullscreen()
+        } else if action == "youtubeFullscreen", let enabled = object["enabled"] as? Bool {
+            setYouTubeFullscreen(enabled)
         } else if action == "netflixLookup", let open = object["open"] as? Bool, let focus = netflixFocus {
             focus.expanded = open; focus.needsLayout = true
             focus.layoutSubtreeIfNeeded()
@@ -647,7 +656,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         restoreNetflixLayout()
         if leaveWindow { window.toggleFullScreen(nil) }
     }
-    func windowWillExitFullScreen(_ notification: Notification) { restoreNetflixLayout() }
+    func setYouTubeFullscreen(_ enabled: Bool) {
+        guard enabled != youtubeStudyFullscreen else { return }
+        if enabled {
+            guard netflixView == nil else { return }
+            youtubeWasFullscreen = window.styleMask.contains(.fullScreen)
+            youtubeStudyFullscreen = true
+            if !youtubeWasFullscreen && !youtubeEnteringFullscreen {
+                youtubeEnteringFullscreen = true
+                window.toggleFullScreen(nil)
+            }
+        } else {
+            let leaveWindow = !youtubeWasFullscreen && window.styleMask.contains(.fullScreen)
+            restoreYouTubeLayout()
+            if leaveWindow && !youtubeEnteringFullscreen { window.toggleFullScreen(nil) }
+        }
+    }
+    func restoreYouTubeLayout() {
+        guard youtubeStudyFullscreen else { return }
+        youtubeStudyFullscreen = false
+        web.evaluateJavaScript("window.immersedYouTubeFullscreen?.(false)", completionHandler: nil)
+    }
+    func windowWillExitFullScreen(_ notification: Notification) {
+        restoreNetflixLayout()
+        restoreYouTubeLayout()
+    }
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        guard youtubeEnteringFullscreen else { return }
+        youtubeEnteringFullscreen = false
+        if !youtubeStudyFullscreen { window.toggleFullScreen(nil) }
+    }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        youtubeEnteringFullscreen = false
+        restoreYouTubeLayout()
+    }
     func windowWillEnterFullScreen(_ notification: Notification) {
         if netflixView != nil && netflixFocus == nil { netflixWasFullscreen = false; enterNetflixFullscreen() }
     }

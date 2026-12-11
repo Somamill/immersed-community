@@ -100,10 +100,13 @@ let localMedia = null,
   resumePending = false,
   lookupAnchor = null,
   lookupRevision = 0,
+  lookupHighlightsChanged = false,
+  readingJoinsDeferred = false,
   lookupCue = null,
   hoverCooldownUntil = 0,
   cueSeek = null,
   hoverTimer = null,
+  hoverWarmTimer = null,
   hoverSequence = 0,
   leaveTimer = null,
   levels = {},
@@ -171,10 +174,12 @@ window.immersedVideoText = async (key, lines, attempt, busy = false, confidence 
     for (const old of keys.slice(0, Math.max(0, keys.length - 800))) delete screenCaptions[old];
     try { localStorage.setItem("immersed.screenCaptions", JSON.stringify(screenCaptions)); } catch {}
     cues[index] = { ...cues[index], screenText: frame.text, asrText: frame.original, screenVerified: true };
-    if (!selected) { cues[index].text = frame.text; cueIndex = -1; void renderCue(); }
+    if (selected) deferredScreenCorrections.add(cues[index]);
+    else { cues[index].text = frame.text; cueIndex = -1; void renderCue(); }
   } catch { /* Keep acoustic subtitles when the frame cannot be matched. */ }
   finally { if (attempt == null || attempt === frame.sequence) { frame.responses = (frame.responses || 0) + 1; if (frame.responses >= (frame.expectedResponses || 2) || frame.complete) { frame.pending = false; if (frame.attempts >= 3) frame.complete = true; } } }
 };
+const deferredScreenCorrections = new Set();
 const positions = read("immersed.positions", {});
 let lastPositionSave = 0,
   coverageTokens = [];
@@ -240,59 +245,29 @@ function cacheSet(cache, key, value, max = 250) {
   cache.set(key, value);
   if (cache.size > max) cache.delete(cache.keys().next().value);
 }
-let dictionaryGeneration = 0;
 const pendingDictionary = new Map();
 const dictionaryKey = token => [token.lemma, token.reading, token.pos, token.proper].join(":");
+function cachedRequest(cache, pending, key, request, canCache = () => true) {
+  if (cache.has(key)) return Promise.resolve(cache.get(key));
+  if (pending.has(key)) return pending.get(key);
+  const task = request().then(value => {
+    if (pending.get(key) === task && canCache(value)) cacheSet(cache, key, value);
+    return value;
+  }).finally(() => { if (pending.get(key) === task) pending.delete(key); });
+  pending.set(key, task);
+  return task;
+}
 function dictionaryFor(token) {
-  const key = dictionaryKey(token);
-  if (dictionaryCache.has(key)) return Promise.resolve(dictionaryCache.get(key));
-  if (pendingDictionary.has(key)) return pendingDictionary.get(key);
-  const generation = dictionaryGeneration;
-  const request = api("immersion/dictionary", {
+  return cachedRequest(dictionaryCache, pendingDictionary, dictionaryKey(token), () => api("immersion/dictionary", {
     word: token.lemma, reading: token.reading || "", pos: token.pos || "", proper: String(!!token.proper),
-  }).then(data => {
-    if (generation === dictionaryGeneration) cacheSet(dictionaryCache, key, data);
-    return data;
-  }).finally(() => {
-    if (generation === dictionaryGeneration) pendingDictionary.delete(key);
-  });
-  pendingDictionary.set(key, request);
-  return request;
+  }));
 }
 function analyze(text) {
-  if (analysisCache.has(text)) return Promise.resolve(analysisCache.get(text));
-  if (pendingAnalysis.has(text)) return pendingAnalysis.get(text);
-  const generation = dictionaryGeneration;
-  const task = api("immersion/analyze", { text })
-    .then((data) => {
-      if (generation !== dictionaryGeneration) return data.tokens;
-      cacheSet(analysisCache, text, data.tokens);
-      for (const token of data.tokens) {
-        const key = ["particle", "auxiliary"].includes(token.pos)
-          ? "grammar:" + token.pos + ":" + token.lemma
-          : token.proper
-            ? token.lemma + ":name:" + token.reading
-            : token.lemma;
-        const exact = [
-          token.lemma,
-          token.reading,
-          token.pos,
-          token.proper,
-        ].join(":");
-        if (data.lookups && Object.hasOwn(data.lookups, exact))
-          cacheSet(dictionaryCache, exact, { data: data.lookups[exact] });
-        else if (data.dictionary && Object.hasOwn(data.dictionary, key))
-          cacheSet(dictionaryCache, exact, { data: data.dictionary[key] });
-      }
-      // Make the line interactive before warming its dictionary entries.
-      for (const token of data.tokens.filter(t => t.word).slice(0, 6)) void dictionaryFor(token).catch(() => {});
-      return data.tokens;
-    })
-    .finally(() => {
-      if (generation === dictionaryGeneration) pendingAnalysis.delete(text);
-    });
-  pendingAnalysis.set(text, task);
-  return task;
+  return cachedRequest(analysisCache, pendingAnalysis, text, async () => {
+    const { tokens } = await api("immersion/analyze", { text });
+    if (!Array.isArray(tokens)) throw Error("Invalid subtitle analysis");
+    return tokens;
+  });
 }
 const wordStates = { '1': 'unknown', '2': 'learning', '3': 'known', '4': 'ignored' };
 const stateLabel = state => ({unknown:'Unknown',learning:'Learning',known:'Known',ignored:'Ignored'})[state];
@@ -361,16 +336,18 @@ function stopMedia() {
   speechProgress();
   void flushPlayback();
   stopTranscriptRequest();
-  clearTimeout(hoverTimer);
+  cancelLookupHover();
   clearTimeout(leaveTimer);
   requestGeneration++;
   screenFrames.clear();
+  deferredScreenCorrections.clear();
+  readingJoinsDeferred = false;
   cueSeek = null;
   renderGeneration++;
   pause();
   if (netflix) {
     window.webkit?.messageHandlers?.immersed?.postMessage({ action: "closeNetflix" });
-    netflix = null; $("netflixBack").hidden = true; document.body.classList.remove("netflixError"); document.documentElement.classList.remove("netflixFocus"); document.body.classList.remove("netflixMode", "netflixFocus", "lookupOpen"); $("netflixOptions").hidden = true;
+    netflix = null; $("netflixBack").hidden = true; document.body.classList.remove("netflixError"); document.documentElement.classList.remove("netflixFocus"); document.body.classList.remove("netflixMode", "netflixFocus"); $("netflixOptions").hidden = true;
   }
   if (localMedia) {
     for (const event of [
@@ -399,6 +376,7 @@ function stopMedia() {
   coverageTokens = [];
   $("understanding").hidden = true;
   $("download").hidden = true;
+  if (nativeYouTubeFullscreen) exitVideoFullscreen();
   restoreFullscreenStudy();
   if (document.fullscreenElement) void document.exitFullscreen();
   $("video").replaceChildren();
@@ -442,12 +420,13 @@ function openNetflix(url = null, startAt = null) {
   window.webkit.messageHandlers.immersed.postMessage({ action: "openNetflix", url: targetURL });
 }
 window.openNetflix = openNetflix;
+const netflixCaptionKey = text => text.replace(/\s/gu, '');
 window.immersedNetflixEvent = data => {
   if (!netflix || !data || typeof data !== "object") return;
   if (data.event === "reset") {
     closeLookup(false); cues = []; cueIndex = -1; renderGeneration++; requestGeneration++;
     coverageTokens = []; updateCoverage();
-    netflix.id = String(data.id || ""); netflix.fullTrack = false; netflix.liveCue = null; netflix.originalSent = false;
+    netflix.id = String(data.id || ""); netflix.fullTrack = false; netflix.trackByText = null; netflix.liveCue = null; netflix.originalSent = false;
     netflix.visibleObserved = false; netflix.visibleCue = null; netflix.visibleIndex = -1; netflix.navigationCue = null;
     source = null; $("subtitles").textContent = "Choose subtitles in Netflix to begin.";
   } else if (data.event === "state" && Number.isFinite(data.time)) {
@@ -473,20 +452,35 @@ window.immersedNetflixEvent = data => {
     requestGeneration++;
     cues = data.cues.slice(0, 30000).filter(c => typeof c.text === "string" && c.text.length <= 4000 && Number.isFinite(c.start) && c.start >= 0 && Number.isFinite(c.end) && c.end > c.start)
       .map(c => ({ start: c.start, end: c.end, text: c.text })).sort((a,b) => a.start-b.start || a.end-b.end);
+    netflix.trackByText = new Map();
+    cues.forEach((cue, index) => {
+      const key = netflixCaptionKey(cue.text);
+      if (!netflix.trackByText.has(key)) netflix.trackByText.set(key, []);
+      netflix.trackByText.get(key).push(index);
+    });
     netflix.fullTrack = cues.length > 0; netflix.liveCue = null; netflix.language = String(data.language || "");
     transcriptKind = "netflix-original"; cueIndex = -1; renderGeneration++;
     $("netflixStatus").textContent = data.label || (netflix.language ? "Original subtitles · " + netflix.language : "Original Netflix subtitles");
-    if (netflix.visibleObserved) window.immersedNetflixEvent({ event: "line", text: netflix.visibleCue?.text || "", time: netflix.time });
+    if (netflix.visibleObserved) {
+      const text = netflix.visibleCue?.text || "";
+      netflix.visibleCue = null;
+      window.immersedNetflixEvent({ event: "line", text, time: netflix.time });
+    }
     void renderCue(); void sampleCoverage();
   } else if (data.event === "line" && typeof data.text === "string" && Number.isFinite(data.time)) {
     if (data.id && data.id !== netflix.id) return;
     const text = data.text.slice(0,4000).trim(), at = Math.max(0, data.time);
-    const normalized = value => value.replace(/\s/gu, '');
+    if (netflix.visibleObserved && text && text === netflix.visibleCue?.text &&
+        at >= netflix.time - .05 && at <= netflix.time + .5 && !netflix.navigationCue) {
+      netflix.time = at;
+      return;
+    }
     let index = -1, distance = Infinity;
-    if (text) for (let i=0; i<cues.length; i++) {
-      if (normalized(cues[i].text) !== normalized(text)) continue;
+    const matches = text && netflix.fullTrack ? netflix.trackByText.get(netflixCaptionKey(text)) : null;
+    for (const i of matches || []) {
       const delta = at < cues[i].start ? cues[i].start - at : at > cues[i].end ? at - cues[i].end : 0;
       if (delta < distance) { index=i; distance=delta; }
+      if (!distance) break;
     }
     if (netflix.navigationCue && (text || Math.abs(at - netflix.navigationCue.cue.start) > .15)) netflix.navigationCue = null;
     netflix.visibleObserved = true; netflix.visibleIndex = distance < 20 ? index : -1;
@@ -524,7 +518,7 @@ $("netflixBrowse").onclick = () => openNetflix();
 $("leaveNetflix").onclick = () => {
   stopMedia(); $("subtitles").textContent = "Choose a video or audiobook to begin.";
   $("video").append(el("div", "Open a YouTube video, local video or audiobook to begin.", "placeholder"));
-  $("sourceBadge").textContent = "LOCAL STUDY"; status("Ready when you are");
+  $("sourceBadge").textContent = ""; status("");
 };
 $("netflixBack").onclick = $("leaveNetflix").onclick;
 decorateButton($("netflixBack"), "Back to immersed", "close");
@@ -533,9 +527,12 @@ $("netflixSubtitles").onclick = () => netflixCommand("subtitles");
 window.immersedNetflixFullscreen = enabled => {
   document.body.classList.toggle("netflixFocus", Boolean(enabled));
   document.documentElement.classList.toggle("netflixFocus", Boolean(enabled));
-  if (!enabled) document.body.classList.remove("lookupOpen");
+  if (enabled && selected) setNetflixLookupExpanded(true);
   requestAnimationFrame(positionLookup);
 };
+function setNetflixLookupExpanded(open) {
+  window.webkit?.messageHandlers?.immersed?.postMessage({ action: "netflixLookup", open });
+}
 function loadYouTubeAPI() {
   if (window.YT?.Player) return Promise.resolve();
   if (youtubeReady) return youtubeReady;
@@ -588,7 +585,7 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
       return;
     }
   }
-  $("sourceBadge").textContent = "YOUTUBE";
+  $("sourceBadge").textContent = "YouTube";
   $("download").hidden = false;
   $("download").disabled = false;
   $("downloadLabel").textContent = "Save offline";
@@ -618,6 +615,7 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
         },
         onReady: () => {
           youtube.setPlaybackRate(Number(extras.playbackRate || 1));
+          syncYouTubeCaptions();
           void beginTranscript();
         },
         onError: (e) =>
@@ -755,7 +753,7 @@ async function openLocal(id, time = null) {
   localWindow = -1;
   prefetchedWindow = -1;
   $("sourceBadge").textContent =
-    item.kind === "audio" ? "AUDIOBOOK / AUDIO" : "LOCAL VIDEO";
+    item.kind === "audio" ? "Audio" : "Local video";
   const media = document.createElement(
     item.kind === "audio" ? "audio" : "video",
   );
@@ -952,6 +950,13 @@ async function pollTranscript(watch) {
   }
 }
 const readingJoins = new Map(), readingPending = new Set(), readingWindows = new Map();
+function applyReadingJoins() {
+  const joined = ImmersedReadingCues.apply(cues, readingJoins);
+  if (joined === cues) return false;
+  cues = joined;
+  cueIndex = -1;
+  return true;
+}
 function refineNearCue(index) {
   if (netflix || transcriptKind === "human") return; // Preserve original subtitle boundaries/text.
   const batch=cues.slice(Math.max(0,index-3),Math.min(cues.length,index+4));
@@ -972,7 +977,9 @@ function refineNearCue(index) {
     if(offset!==batch.length)return;
     cacheSet(readingWindows,windowKey,true,600);
     for(const key of joins)cacheSet(readingJoins,key,true,600);
-    if(joins.length&&generation===requestGeneration&&!selected){cues=ImmersedReadingCues.apply(cues,readingJoins);cueIndex=-1;void renderCue();}
+    if (!joins.length || generation !== requestGeneration) return;
+    if (selected) readingJoinsDeferred = true;
+    else if (applyReadingJoins()) void renderCue();
   }).catch(()=>{}).finally(()=>readingPending.delete(windowKey));
 }
 
@@ -995,8 +1002,21 @@ function bindJapanesePunctuation(line) {
   }
 }
 const captionGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+let nextCueAnalysis = null;
+document.addEventListener("copy", event => {
+  const selection = window.getSelection();
+  if (!event.clipboardData || !selection || selection.isCollapsed || !selection.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  if (!$("subtitles").contains(range.commonAncestorContainer)) return;
+  const content = range.cloneContents();
+  const annotations = content.querySelectorAll("rt, rp");
+  if (!annotations.length) return;
+  annotations.forEach(annotation => annotation.remove());
+  event.clipboardData.setData("text/plain", content.textContent);
+  event.preventDefault();
+});
 async function renderCue(t = currentTime()) {
-  if (selected && lookupAnchor && lookupCue && (t < lookupCue.start - .5 || t > lookupCue.end + .5)) closeLookup();
+  if (netflix && selected && lookupAnchor && lookupCue && (t < lookupCue.start - .5 || t > lookupCue.end + .5)) closeLookup();
   const find = $("findSubtitle");
   const canFind = !!source && cues.length > 0;
   if (find.disabled === canFind) find.disabled = !canFind;
@@ -1008,7 +1028,7 @@ async function renderCue(t = currentTime()) {
     return;
   }
   let i = cueIndex >= 0 && cues[cueIndex]?.start <= t && t < cues[cueIndex]?.end && (!cues[cueIndex + 1] || cues[cueIndex + 1].start > t) ? cueIndex : ImmersedSubtitlePlayback.activeIndex(cues, t);
-  if (i < 0 && !netflix) i = ImmersedSubtitlePlayback.readableIndex(cues, t, extras.playbackRate);
+  if (i < 0 && !netflix) i = ImmersedSubtitlePlayback.readableIndex(cues, t, extras.playbackRate, transcriptKind);
   let cue = cues[i];
   if (netflix?.visibleObserved) { i = netflix.visibleIndex ?? -1; cue = netflix.visibleCue; }
   if (netflix?.paused && netflix.navigationCue) { i = netflix.navigationCue.index; cue = netflix.navigationCue.cue; }
@@ -1018,7 +1038,10 @@ async function renderCue(t = currentTime()) {
   }
   if (subtitlePauseCue && !playing()) { cue = subtitlePauseCue; i = cues.indexOf(cue); }
   if (i === cueIndex && renderedCue?.text === cue?.text && renderedCue?.start === cue?.start && renderedCue?.end === cue?.end) { if (!cue && $("subtitles").hasChildNodes()) $("subtitles").replaceChildren(); return; }
-  if (lookupAnchor) closeLookup();
+  if (lookupAnchor) {
+    closeLookup();
+    return renderCue(t);
+  }
   cueIndex = i;
   renderedCue = cue || null;
   const generation = ++renderGeneration;
@@ -1028,24 +1051,22 @@ async function renderCue(t = currentTime()) {
   }
   refineNearCue(i);
   const text = cue.text;
-  $("subtitles").textContent = text;
-  let tokens;
-  try {
-    tokens = await analyze(text);
-  } catch {
-    if (generation === renderGeneration)
-      status(
-        "The local dictionary is unavailable; subtitle text is preserved.",
-        true,
-      );
-    return;
+  const lineClass = cue.uncertain ? "line uncertain" : "line";
+  let tokens = analysisCache.get(text);
+  let placeholder;
+  if (!tokens) {
+    placeholder = el("div", text, lineClass);
+    $("subtitles").replaceChildren(placeholder);
+    try {
+      tokens = await analyze(text);
+    } catch {
+      if (generation === renderGeneration)
+        status("The local dictionary is unavailable; subtitle text is preserved.", true);
+      return;
+    }
   }
   if (generation !== renderGeneration) return;
-  const line = el(
-    "div",
-    null,
-    "line" + (cue.uncertain ? " uncertain" : ""),
-  );
+  const line = el("div", null, lineClass);
   const boundaries = new Set([text.length]);
   for (const { index } of captionGraphemes.segment(text)) boundaries.add(index);
   let offset = 0;
@@ -1080,15 +1101,20 @@ async function renderCue(t = currentTime()) {
     } else button.textContent = token.text;
     wordTokens.set(button, token);
     button.dataset.lemma = token.lemma; button.dataset.wordState = extras.wordStates[token.lemma] || familiarity(token);
-    button.onclick = () => openLookup(token, false, button);
+    // Keyboard activation has no pointer to keep over the caption or its definition.
+    button.onclick = event => openLookup(token, event.detail === 0, button);
     button.onmouseenter = () => {
       clearTimeout(leaveTimer); leaveTimer = null;
-      clearTimeout(hoverTimer);
-      if (extras.hoverLookup && performance.now() >= hoverCooldownUntil)
-        hoverTimer = setTimeout(() => openLookup(token, false, button), selected ? 35 : 65);
+      cancelLookupHover();
+      if (extras.hoverLookup && performance.now() >= hoverCooldownUntil) {
+        // Warm only the word the pointer settles on, while the hover delay runs.
+        hoverWarmTimer = setTimeout(() => {
+          if (button.isConnected) void dictionaryFor(token).catch(() => {});
+        }, 16);
+        hoverTimer = setTimeout(() => openLookup(token, false, button), selected ? 25 : 45);
+      }
     };
     button.onmouseleave = () => {
-      clearTimeout(hoverTimer);
       scheduleLookupLeave();
     };
     line.append(button);
@@ -1096,9 +1122,12 @@ async function renderCue(t = currentTime()) {
   if (offset < text.length)
     line.append(document.createTextNode(text.slice(offset)));
   bindJapanesePunctuation(line);
-  $("subtitles").replaceChildren(line);
+  if (placeholder?.isConnected) placeholder.replaceChildren(...line.childNodes);
+  else $("subtitles").replaceChildren(line);
   const next = cues[i + 1]?.text;
-  if (next && !pendingAnalysis.size) void analyze(next).catch(() => {});
+  if (next && !analysisCache.has(next) && !nextCueAnalysis) {
+    nextCueAnalysis = analyze(next).catch(() => {}).finally(() => { nextCueAnalysis = null; });
+  }
 }
 function positionLookup() {
   const card = $("lookup");
@@ -1107,35 +1136,61 @@ function positionLookup() {
   const x = viewport?.offsetLeft ?? 0, y = viewport?.offsetTop ?? 0;
   const right = x + (viewport?.width ?? innerWidth);
   const bottom = y + (viewport?.height ?? innerHeight);
+  const youtubeFocus = $("video").classList.contains("youtubeFullscreen");
+  $("video").classList.toggle("lookupExpanded", youtubeFocus);
   const panel = document.querySelector(".youtubeFullscreen .fullscreenStudy")?.getBoundingClientRect();
   const leftEdge = Math.max(x, panel?.left ?? x) + 12;
   const rightEdge = Math.min(right, panel?.right ?? right) - 12;
-  const topEdge = y + 12, bottomEdge = bottom - 12;
+  const topEdge = Math.max(y, panel?.top ?? y) + 12, bottomEdge = Math.min(bottom, panel?.bottom ?? bottom) - 12;
   const width = Math.max(1, Math.min(440, rightEdge - leftEdge));
-  const fullscreen = document.fullscreenElement || document.body.classList.contains("netflixFocus");
+  const netflixFocus = document.body.classList.contains("netflixFocus");
+  const fullscreen = document.fullscreenElement || netflixFocus || youtubeFocus;
   const anchor = lookupAnchor?.isConnected ? lookupAnchor : selected?.start != null ? $("subtitles") : null;
   const rect = anchor?.getBoundingClientRect();
-  const above = rect ? rect.top - topEdge - 8 : 0;
-  const below = rect ? bottomEdge - rect.bottom - 8 : 0;
-  const placeAbove = fullscreen ? above >= 240 || above > below : below < 260 && above > below;
+  // Keep the entire fullscreen cue clear, including wrapped lines.
+  const cue = ((netflixFocus || youtubeFocus) && $("subtitles").querySelector(".line")?.getBoundingClientRect()) || rect;
+  const above = cue ? cue.top - topEdge - 8 : 0;
+  const below = cue ? bottomEdge - cue.bottom - 8 : 0;
+  const placeAbove = netflixFocus || youtubeFocus ? above > 0 : fullscreen ? above >= 240 || above > below : below < 260 && above > below;
   const room = placeAbove ? above : below;
-  const maxHeight = Math.max(1, Math.min(480, bottomEdge - topEdge, room >= 120 ? room : Infinity));
+  const available = room > 0 ? room : Infinity;
+  const maxHeight = Math.max(1, Math.min(480, bottomEdge - topEdge, available));
+  card.classList.toggle("compactLookup", maxHeight < 300);
   card.style.width = width + "px";
   card.style.maxHeight = maxHeight + "px";
-  const height = card.getBoundingClientRect().height;
   const left = rect ? rect.left - 12 : (leftEdge + rightEdge - width) / 2;
-  const top = rect ? placeAbove ? rect.top - height - 8 : rect.bottom + 8 : (topEdge + bottomEdge - height) / 2;
   card.style.left = Math.max(leftEdge, Math.min(rightEdge - width, left)) + "px";
+  if (placeAbove && room > 0) {
+    // Definitions can arrive after the card opens. Anchor its bottom so
+    // additional content grows away from the caption without a layout jump.
+    card.style.top = "auto";
+    card.style.bottom = innerHeight - cue.top + 8 + "px";
+    return;
+  }
+  card.style.bottom = "auto";
+  const height = card.getBoundingClientRect().height;
+  const top = cue ? placeAbove ? cue.top - height - 8 : cue.bottom + 8 : (topEdge + bottomEdge - height) / 2;
   card.style.top = Math.max(topEdge, Math.min(bottomEdge - height, top)) + "px";
 }
-new ResizeObserver(() => positionLookup()).observe($("lookup"));
-window.addEventListener("resize", positionLookup);
-document.addEventListener("scroll", () => { if (selected) positionLookup(); }, true);
-window.visualViewport?.addEventListener("resize", positionLookup);
-window.visualViewport?.addEventListener("scroll", positionLookup);
+let lookupLayoutFrame = null;
+function scheduleLookupPosition() {
+  if (!selected || lookupLayoutFrame !== null) return;
+  lookupLayoutFrame = requestAnimationFrame(() => { lookupLayoutFrame = null; positionLookup(); });
+}
+new ResizeObserver(scheduleLookupPosition).observe($("lookup"));
+window.addEventListener("resize", scheduleLookupPosition);
+document.addEventListener("scroll", event => {
+  if (!$("lookup").contains(event.target)) scheduleLookupPosition();
+}, true);
+window.visualViewport?.addEventListener("resize", scheduleLookupPosition);
+window.visualViewport?.addEventListener("scroll", scheduleLookupPosition);
 window.addEventListener("blur", () => { if (selected && !lookupPinned) closeLookup(); });
-function scheduleLookupLeave() {
+function cancelLookupHover() {
+  clearTimeout(hoverWarmTimer);
   clearTimeout(hoverTimer);
+}
+function scheduleLookupLeave() {
+  cancelLookupHover();
   if (!selected || lookupPinned || leaveTimer) return;
   leaveTimer = setTimeout(() => { leaveTimer = null; closeLookup(); }, 200);
 }
@@ -1148,15 +1203,13 @@ document.addEventListener("pointerout", event => { if (!event.relatedTarget) sch
 document.addEventListener("focusin", event => { if (selected && !lookupPinned && !event.target.closest?.("#lookup, .word")) closeLookup(); });
 document.documentElement.addEventListener("mouseleave", scheduleLookupLeave);
 function closeLookup(resume = true) {
-  clearTimeout(hoverTimer);
+  cancelLookupHover();
   clearTimeout(leaveTimer); leaveTimer = null;
   $("lookup").classList.remove("show");
+  $("video").classList.remove("lookupExpanded");
   selected = null;
   lookupRevision++;
-  if (netflix && document.body.classList.contains("netflixFocus")) {
-    document.body.classList.remove("lookupOpen");
-    window.webkit?.messageHandlers?.immersed?.postMessage({ action: "netflixLookup", open: false });
-  }
+  if (netflix && document.body.classList.contains("netflixFocus")) setNetflixLookupExpanded(false);
   lookupCue = null;
   lookupAnchor = null;
   lookupPinned = false;
@@ -1168,9 +1221,15 @@ function closeLookup(resume = true) {
     play();
   }
   resumeAfterLookup = false;
-  if (!netflix) cues = ImmersedReadingCues.apply(cues, readingJoins);
-  cueIndex = -1;
-  for (const cue of cues) if (cue.screenText && cue.text !== cue.screenText) { cue.text = cue.screenText; cueIndex = -1; }
+  for (const cue of deferredScreenCorrections) {
+    cue.text = cue.screenText;
+    if (cue === cues[cueIndex]) cueIndex = -1;
+  }
+  deferredScreenCorrections.clear();
+  if (readingJoinsDeferred && !netflix && transcriptKind !== "human") applyReadingJoins();
+  readingJoinsDeferred = false;
+  if (lookupHighlightsChanged) cueIndex = -1;
+  lookupHighlightsChanged = false;
 }
 function pauseForLookup() {
   if (!netflix) { pause(); return; }
@@ -1180,6 +1239,7 @@ function pauseForLookup() {
 }
 const wordTokens = new WeakMap();
 function navigateWord(direction) {
+  if (selected && !lookupCue && !lookupAnchor) return;
   const words = [...$("subtitles").querySelectorAll(".word")];
   const index = words.indexOf(lookupAnchor);
   const target = words[index < 0 ? (direction < 0 ? words.length - 1 : 0) : index + direction];
@@ -1197,10 +1257,17 @@ for (const [id, direction, icon] of [["previousWord", -1, "previous"], ["nextWor
 }
 async function openLookup(token, pinned = false, anchor = null, searchEntry = null) {
   if (!token || (anchor && !anchor.isConnected)) return;
-  clearTimeout(hoverTimer);
-  lookupAnchor = anchor || lookupAnchor;
+  cancelLookupHover();
+  lookupAnchor = searchEntry ? null : anchor || lookupAnchor;
   clearTimeout(leaveTimer); leaveTimer = null;
-  if (selected === token) { positionLookup(); return; }
+  if (selected === token) {
+    if (pinned && !lookupPinned) {
+      lookupPinned = true;
+      if (playing()) { resumeAfterLookup = true; pauseForLookup(); }
+    }
+    positionLookup();
+    return;
+  }
   if (!selected) {
     resumeAfterLookup = resumePending || playbackWasRunning();
     if (pinned || extras.pauseOnHover) pauseForLookup();
@@ -1212,14 +1279,12 @@ async function openLookup(token, pinned = false, anchor = null, searchEntry = nu
   }
   lookupPinned = pinned;
   selected = token;
+  const definitions = searchEntry ? { data: [searchEntry] } : dictionaryFor(token);
   const revision = ++lookupRevision;
   $("phraseMeaning").hidden = true;
   $("learningFeedback").hidden = true;
-  lookupCue = renderedCue || cues[cueIndex];
-  if (netflix && document.body.classList.contains("netflixFocus")) {
-    document.body.classList.add("lookupOpen");
-    window.webkit?.messageHandlers?.immersed?.postMessage({ action: "netflixLookup", open: true });
-  }
+  lookupCue = searchEntry ? null : renderedCue || cues[cueIndex];
+  if (netflix && document.body.classList.contains("netflixFocus")) setNetflixLookupExpanded(true);
   decorateButton($("saveWord"), "Save word", "save");
   lookupEntries = [];
   lookupMeaning = "";
@@ -1227,7 +1292,8 @@ async function openLookup(token, pinned = false, anchor = null, searchEntry = nu
   $("phraseMeaning").hidden = true;
   $("phraseMeaning").replaceChildren();
   $("lookup").classList.add("show");
-  positionLookup();
+  $("lookup").scrollTop = 0;
+  $("lookup").querySelector(".lookupBody").scrollTop = 0;
   updateWordNavigation();
   $("lookupWord").textContent = token.text;
   $("reading").textContent = token.reading || "";
@@ -1243,6 +1309,7 @@ async function openLookup(token, pinned = false, anchor = null, searchEntry = nu
   $("contextMeaning").hidden = true;
   $("contextMeaning").replaceChildren();
   updateKnown();
+  positionLookup();
   const caption = lookupCue;
   if (caption && token.start != null) {
     const context = {
@@ -1256,9 +1323,10 @@ async function openLookup(token, pinned = false, anchor = null, searchEntry = nu
       before: cues.slice(Math.max(0, cueIndex - 3), cueIndex).map(c => c.text).join(" ").slice(-240),
       after: cues.slice(cueIndex + 1, cueIndex + 9).map(c => c.text).join(" ").slice(0, 240),
     };
-    void api("immersion/phrase-context", context).then(data => {
+    const phraseKey = JSON.stringify([context.sentence, context.start, context.end]);
+    void cachedRequest(phraseCache, pendingPhrase, phraseKey, () => api("immersion/phrase-context", context)).then(data => {
       if (revision !== lookupRevision || !data.phrases?.length) return;
-      const phrase = data.phrases[0], gloss = phrase.definitions?.[0] || phrase.senses[0]?.english_definitions.join("; ");
+      const phrase = data.phrases[0], gloss = phrase.definitions?.[0] || phrase.senses?.[0]?.english_definitions.join("; ");
       if (!gloss) return;
       lookupMeaning = phrase.form + ": " + gloss;
       $("phraseMeaning").replaceChildren(el("small", "Expression", "hint"), el("strong", phrase.form), el("p", gloss));
@@ -1270,9 +1338,9 @@ async function openLookup(token, pinned = false, anchor = null, searchEntry = nu
 
   }
   try {
-    const entries = searchEntry ? [searchEntry] : (await dictionaryFor(token)).data;
+    const data = await definitions;
     if (revision !== lookupRevision) return;
-    lookupEntries = entries || [];
+    lookupEntries = data.data || [];
     $("saveWord").disabled = !lookupEntries.length;
     renderDefinitions();
     recordLookup();
@@ -1282,29 +1350,17 @@ async function openLookup(token, pinned = false, anchor = null, searchEntry = nu
   }
 }
 const contextCache = new Map(), pendingContext = new Map();
+const phraseCache = new Map(), pendingPhrase = new Map();
 function refreshStudyDictionary() {
-  dictionaryGeneration++;
-  for (const cache of [analysisCache, dictionaryCache, contextCache, pendingAnalysis, pendingDictionary, pendingContext])
-    cache.clear();
+  for (const cache of [analysisCache, pendingAnalysis, dictionaryCache, pendingDictionary, contextCache, pendingContext, phraseCache, pendingPhrase]) cache.clear();
   if (selected) closeLookup(false);
   renderGeneration++;
   cueIndex = -1;
   void renderCue();
 }
 async function contextFor(context) {
-  const key=JSON.stringify(context);
-  if(contextCache.has(key)) return contextCache.get(key);
-  if (pendingContext.has(key)) return pendingContext.get(key);
-  const generation = dictionaryGeneration;
-  const request = api("immersion/context-meaning", context).then(value => {
-    if (generation === dictionaryGeneration && ["ready", "unclear"].includes(value.status))
-      cacheSet(contextCache, key, value, 200);
-    return value;
-  }).finally(() => {
-    if (generation === dictionaryGeneration) pendingContext.delete(key);
-  });
-  pendingContext.set(key, request);
-  return request;
+  return cachedRequest(contextCache, pendingContext, JSON.stringify(context), () => api("immersion/context-meaning", context),
+    value => ["ready", "unclear"].includes(value.status));
 }
 async function explainContext(revision, context, attempts = 0) {
   try {
@@ -1333,8 +1389,8 @@ async function explainContext(revision, context, attempts = 0) {
 function renderDefinitions() {
   $("definitions").replaceChildren();
   if (!lookupEntries.length) {
-    $("definitions").textContent = /^[ァ-ヿ]$/u.test(selected?.lemma || "")
-      ? "No reliable word match. This subtitle may be misheard; replay the line to check the audio."
+    $("definitions").textContent = selected?.quotedTerm ? "No dictionary entry. This may be a name or a term coined for the video."
+      : /^[ァ-ヿ]$/u.test(selected?.lemma || "") ? "No reliable word match. This subtitle may be misheard; replay the line to check the audio."
       : "No dictionary entry found.";
     return;
   }
@@ -1435,8 +1491,7 @@ function setWordState(state) {
   for (const node of $("subtitles").querySelectorAll('.word')) if (node.dataset.lemma === lemma) {
     node.classList.toggle('unknown', state !== 'ignored' && state !== 'known'); node.dataset.wordState = state;
   }
-  // Keep the hovered node and popup stable; redraw after lookup closes.
-  cueIndex = -1;
+  lookupHighlightsChanged = true;
 }
 for (const [key,state] of Object.entries(wordStates)) {
   const item = button('', () => setWordState(state)); item.dataset.state = state;
@@ -1776,8 +1831,7 @@ function showWords() {
         return;
       results.replaceChildren();
       for (const entry of (data.data || []).slice(0, 12)) {
-        const j = entry.japanese?.[0] || {},
-          title = [j.word, j.reading].filter(Boolean).join(" · ");
+        const j = entry.japanese?.[0] || {};
         const result = button("", () => {
           closePanel();
           void openLookup(
@@ -1792,7 +1846,6 @@ function showWords() {
           );
         });
         result.className = "dictionaryResult";
-        result.setAttribute("aria-label", title);
         const heading = el("span", null, "dictionaryHeading");
         heading.lang = "ja";
         heading.append(el("strong", j.word || j.reading || ""));
@@ -2284,7 +2337,7 @@ function showWatch() {
 }
 function showDiscovery(query = discoveryQuery) {
   speechProgress();
-  if (document.fullscreenElement) void document.exitFullscreen();
+  if (nativeYouTubeFullscreen || document.fullscreenElement) exitVideoFullscreen();
   closePanel();
   closeLookup();
   pause();
@@ -2727,7 +2780,11 @@ if (ImmersedNetflix.netflixURL(value)) { $("query").value = ""; openNetflix(valu
 };
 async function toggleFullscreen() {
 if (netflix) { window.webkit?.messageHandlers?.immersed?.postMessage({ action: "netflixFullscreen" }); return; }
-  if (document.fullscreenElement) await document.exitFullscreen();
+  if (nativeYouTubeFullscreen || document.fullscreenElement) exitVideoFullscreen();
+  else if (source?.type === "youtube" && youtube && window.webkit?.messageHandlers?.immersed) {
+    window.immersedYouTubeFullscreen(true);
+    window.webkit.messageHandlers.immersed.postMessage({ action: "youtubeFullscreen", enabled: true });
+  }
   else {
     const video = $("video");
     video.tabIndex = -1;
@@ -2735,17 +2792,42 @@ if (netflix) { window.webkit?.messageHandlers?.immersed?.postMessage({ action: "
     video.focus();
   }
 }
+let nativeYouTubeFullscreen = false;
+function syncYouTubeCaptions() {
+  const frame = youtube?.getIframe?.();
+  if (!frame?.src) return;
+  const origin = new URL(frame.src).origin;
+  if (origin !== "https://www.youtube.com" && origin !== "https://www.youtube-nocookie.com") return;
+  frame.contentWindow?.postMessage({ type: "immersed-study-fullscreen", active:
+    nativeYouTubeFullscreen || document.fullscreenElement === $("video") }, origin);
+}
+function exitVideoFullscreen() {
+  if (nativeYouTubeFullscreen) {
+    window.immersedYouTubeFullscreen(false);
+    window.webkit.messageHandlers.immersed.postMessage({ action: "youtubeFullscreen", enabled: false });
+    $("fullscreen").focus();
+  } else if (document.fullscreenElement) void document.exitFullscreen();
+}
+window.immersedYouTubeFullscreen = enabled => {
+  nativeYouTubeFullscreen = Boolean(enabled && source?.type === "youtube");
+  $("video").classList.toggle("nativeYouTubeFullscreen", nativeYouTubeFullscreen);
+  updateFullscreenStudy();
+};
+window.immersedYouTubeFullscreenShortcut = exit => {
+  if (source?.type !== "youtube" || !$("discovery").hidden) return;
+  if (exit && selected) closeLookup();
+  else if (exit) { if (nativeYouTubeFullscreen) exitVideoFullscreen(); }
+  else void toggleFullscreen().catch(error => status(error.message, true));
+};
 const fullscreenHomes = new Map();
 let fullscreenControlsTimer;
 function revealFullscreenControls() {
-  if (document.fullscreenElement !== $("video")) return;
-  $("video").classList.add("controlsVisible");
-  for (const id of ["controls", "speechProgress", "exitVideoFullscreen"]) $(id)?.classList.remove("fullscreenChromeHidden");
+  if (!nativeYouTubeFullscreen && document.fullscreenElement !== $("video")) return;
+  $("video").classList.remove("is-idle");
   clearTimeout(fullscreenControlsTimer);
   fullscreenControlsTimer = setTimeout(() => {
     if (!$("speedMenu").hidden) return;
-    $("video").classList.remove("controlsVisible");
-    for (const id of ["controls", "speechProgress", "exitVideoFullscreen"]) $(id)?.classList.add("fullscreenChromeHidden");
+    $("video").classList.add("is-idle");
   }, 1600);
 }
 $("video").addEventListener("pointermove", e => {
@@ -2754,17 +2836,23 @@ $("video").addEventListener("pointermove", e => {
 $("video").addEventListener("focusin", e => {
   if (e.target.closest("#controls, #exitVideoFullscreen")) revealFullscreenControls();
 });
+$("video").addEventListener("dblclick", event => {
+  if (!(event.target instanceof HTMLVideoElement) || event.button !== 0) return;
+  event.preventDefault();
+  void toggleFullscreen().catch(error => status(error.message, true));
+});
 function restoreFullscreenStudy() {
   for (const [node, home] of fullscreenHomes) home.replaceWith(node);
   fullscreenHomes.clear();
   $("fullscreenStudy")?.remove();
   $("exitVideoFullscreen")?.remove();
   $("fullscreenWake")?.remove();
-  clearTimeout(fullscreenControlsTimer); $("video").classList.remove("controlsVisible", "fullscreenActive", "youtubeFullscreen");
-  for (const id of ["controls", "speechProgress", "exitVideoFullscreen"]) $(id)?.classList.remove("fullscreenChromeHidden");
+  clearTimeout(fullscreenControlsTimer); $("video").classList.remove("fullscreenActive", "youtubeFullscreen", "lookupExpanded", "is-idle");
 }
-document.addEventListener("fullscreenchange", () => {
-  if (document.fullscreenElement === $("video")) {
+function updateFullscreenStudy() {
+  const active = nativeYouTubeFullscreen || document.fullscreenElement === $("video");
+  syncYouTubeCaptions();
+  if (active && !fullscreenHomes.size) {
     $("video").classList.add("fullscreenActive");
     $("video").classList.toggle("youtubeFullscreen", source?.type === "youtube");
     const overlay = el("div", null, "fullscreenStudy");
@@ -2783,13 +2871,14 @@ document.addEventListener("fullscreenchange", () => {
     exit.id = "exitVideoFullscreen";
     exit.setAttribute("aria-label", "Exit video fullscreen");
     exit.title = "Exit fullscreen · Escape";
-    exit.onclick = () => void document.exitFullscreen();
+    exit.onclick = exitVideoFullscreen;
     $("video").append(exit);
     exit.focus();
     revealFullscreenControls();
-  } else restoreFullscreenStudy();
+  } else if (!active) restoreFullscreenStudy();
   requestAnimationFrame(() => requestAnimationFrame(positionLookup));
-});
+}
+document.addEventListener("fullscreenchange", updateFullscreenStudy);
 $("fullscreen").onclick = () =>
   void toggleFullscreen().catch((e) => status(e.message, true));
 $("play").onclick = () => {
@@ -2851,7 +2940,11 @@ document.addEventListener("pointerdown", event => {
   if (!event.target.closest(".speedControl")) closeSpeedMenu();
   if (selected && !event.target.closest("#lookup, .word")) closeLookup();
 });
-$("closeLookup").onclick = () => { hoverCooldownUntil = performance.now() + 350; closeLookup(); };
+function dismissLookup() {
+  hoverCooldownUntil = performance.now() + 350;
+  closeLookup();
+}
+$("closeLookup").onclick = dismissLookup;
 $("lookup").onmouseenter = () => { clearTimeout(leaveTimer); leaveTimer = null; };
 $("lookup").onmouseleave = scheduleLookupLeave;
 $("known").onclick = () => { if (selected) setWordState(familiarity(selected) === "known" ? "unknown" : "known"); };
@@ -2963,16 +3056,16 @@ document.addEventListener("keydown", (e) => {
     !editing && !$("panel").open
   ) {
     e.preventDefault();
-    void toggleFullscreen().catch(() => {});
+    if (!e.repeat) void toggleFullscreen().catch(() => {});
     return;
   }
   if (e.key === "Escape") {
     if (!$("speedMenu").hidden) { closeSpeedMenu(); $("speed").focus(); return; }
-    if (selected) { closeLookup(); return; }
+    if (selected) { dismissLookup(); return; }
     if (netflix && document.body.classList.contains("netflixFocus")) { e.preventDefault(); toggleFullscreen(); return; }
-    if (document.fullscreenElement) {
+    if (nativeYouTubeFullscreen || document.fullscreenElement) {
       e.preventDefault();
-      void document.exitFullscreen();
+      exitVideoFullscreen();
       return;
     }
     closeLookup();
@@ -2990,7 +3083,7 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "Space" && e.target.closest?.("button, [role=button], summary")) return;
   if (e.code === "Space" || e.key.toLowerCase() === "k") {
     e.preventDefault();
-    $("play").click();
+    if (!e.repeat) $("play").click();
   } else if (e.key === "ArrowLeft") {
     e.preventDefault();
     skip(-1);
@@ -3030,7 +3123,15 @@ function tick(t) {
     }
     void renderCue(time);
     scanCurrentVideoCaption(t);
-    $("replay").disabled = !(lookupCue || netflix?.navigationCue?.cue || renderedCue);
+    const hasMedia = !!(localMedia || youtube || netflix);
+    if ($("play").disabled === hasMedia) $("play").disabled = !hasMedia;
+    const canSkip = cues.length > 0;
+    if ($("previous").disabled === canSkip) {
+      $("previous").disabled = !canSkip;
+      $("next").disabled = !canSkip;
+    }
+    const canReplay = !!(lookupCue || netflix?.navigationCue?.cue || renderedCue);
+    if ($("replay").disabled === canReplay) $("replay").disabled = !canReplay;
     const playingNow = !finished && isPlaying;
     if (playingNow !== lastPlayingState) { lastPlayingState = playingNow; setPlayIcon(playingNow); }
     if (pendingSeek && youtube?.getPlayerState) {
@@ -3044,6 +3145,8 @@ requestAnimationFrame(tick);
 api("desktop/levels")
   .then((data) => {
     levels = data;
+    // Closing the lookup refreshes this cue with the newly loaded word levels.
+    if (lookupAnchor) { lookupHighlightsChanged = true; return; }
     cueIndex = -1;
     void renderCue();
   })
@@ -3071,7 +3174,7 @@ function applyPaneShare(value) {
   extras.paneShare=Math.max(min,Math.min(max,Number(value)||.6));
   $("watchPage").style.setProperty("--video-share",String(extras.paneShare));
   divider.setAttribute("aria-valuenow",String(Math.round(extras.paneShare*100)));
-  if (selected) positionLookup();
+  scheduleLookupPosition();
 }
 applyPaneShare(extras.paneShare);
 window.addEventListener("resize",()=>applyPaneShare(extras.paneShare));

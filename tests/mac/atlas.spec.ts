@@ -40,10 +40,17 @@ test('selecting a search hit keeps its specific meanings without requesting the 
   const search = page.getByRole('textbox', {name:'Search dictionary'});
   await search.fill('橋');
   await search.press('Enter');
-  await page.locator('.dictionaryResult').filter({hasText:'surname'}).click();
+  const surname = page.getByRole('button', {name:/橋.*はし.*surname/});
+  await expect(surname.locator('[lang="ja"]')).toContainText('はし');
+  await surname.click();
   await expect(page.locator('#definitions')).toContainText('Hashi (surname)');
   await expect(page.locator('#definitions')).not.toContainText('a bridge');
   expect(lookups).toBe(0);
+  await expect(page.locator('#previousWord')).toBeDisabled();
+  await expect(page.locator('#nextWord')).toBeDisabled();
+  const record = await page.evaluate(() => (window as any).eval('lookupWordRecord()'));
+  expect(record.meaning).toBe('Hashi (surname)');
+  expect(record.sentence).toBe('');
 });
 
 test('older dictionary responses cannot refill a new generation of study caches', async ({page}) => {
@@ -52,7 +59,7 @@ test('older dictionary responses cannot refill a new generation of study caches'
     (async () => {
       const original = api, pending = [];
       api = (route) => new Promise(resolve => pending.push({route, resolve}));
-      const token = {lemma:'猫', reading:'ねこ', pos:'noun', proper:false};
+      const token = {text:'猫', lemma:'猫', reading:'ねこ', pos:'noun', proper:false};
       const ask = () => [dictionaryFor(token), analyze('猫'), contextFor({word:'猫'})];
       const finish = (batch, label) => {
         batch[0].resolve({data:[label]});
@@ -61,17 +68,18 @@ test('older dictionary responses cannot refill a new generation of study caches'
       };
       try {
         const old = ask();
+        const popup = openLookup(token, true);
         refreshStudyDictionary();
         const fresh = ask();
         finish(pending.slice(0, 3), 'old');
-        await Promise.all(old);
+        await Promise.all([...old, popup]);
         const sizes = [dictionaryCache.size, analysisCache.size, contextCache.size];
         const same = ask();
         finish(pending.slice(3, 6), 'new');
         const [,curr] = await Promise.all([Promise.all(fresh), Promise.all(same)]);
-        return {sizes, requests:pending.length, dict:curr[0].data[0], context:curr[2].label};
+        return {sizes, requests:pending.length, dict:curr[0].data[0], context:curr[2].label, closed:!selected && !document.querySelector("#lookup").classList.contains("show")};
       } finally { api = original; }
     })()
   `));
-  expect(result).toEqual({sizes:[0,0,0], requests:6, dict:'new', context:'new'});
+  expect(result).toEqual({sizes:[0,0,0], requests:6, dict:'new', context:'new', closed:true});
 });

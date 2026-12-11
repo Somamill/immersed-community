@@ -4,11 +4,149 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+test("subtitle warmup keeps lookup requests focused and renders prefetched words synchronously", async ({ page }) => {
+  const dictionaryRequests: string[] = [];
+  let phraseRequests = 0;
+  await page.route("**/api/immersion/dictionary?*", route => {
+    dictionaryRequests.push(new URL(route.request().url()).searchParams.get("word")!);
+    return route.fulfill({ json: { data: [{ definitions: ["study"] }] } });
+  });
+  await page.route("**/api/immersion/phrase-context?*", route => {
+    phraseRequests++;
+    return route.fulfill({ json: { phrases: [] } });
+  });
+  await page.goto("/");
+  await page.evaluate(() => window.eval(`
+    youtube={getCurrentTime:()=>window.__captionTime,getPlayerState:()=>2}; window.__captionTime=1;
+    cues=[{start:0,end:3,text:'猫が眠った。'},{start:3,end:6,text:'日本語を勉強します。'}];
+    void renderCue();
+  `));
+  await expect.poll(() => page.evaluate(() => window.eval("analysisCache.has('日本語を勉強します。')"))).toBe(true);
+  expect(await page.evaluate(() => window.eval(`
+    window.__captionTime=4; void renderCue();
+    !!document.querySelector('#subtitles .word[data-lemma="勉強する"]') || !!document.querySelector('#subtitles .word[data-lemma="勉強"]');
+  `))).toBe(true);
+  expect(dictionaryRequests).toEqual([]);
+  const word = page.getByRole("button", { name: /^Look up 勉強/ });
+  await word.hover();
+  await expect(page.locator("#definitions")).toHaveText("study");
+  await expect.poll(() => phraseRequests).toBe(1);
+  await page.keyboard.press("Escape");
+  await word.press("Enter");
+  await expect(page.locator("#definitions")).toHaveText("study");
+  expect(dictionaryRequests).toHaveLength(1);
+  expect(phraseRequests).toBe(1);
+});
+
+test("lookup stays under a stationary cursor and playback skips redundant control writes", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => window.eval(`
+    youtube={getCurrentTime:()=>1,getPlayerState:()=>2};
+    cues=[{start:0,end:5,text:'政治について話します。'}];
+    void renderCue();
+  `));
+  const word = page.getByRole("button", {name:"Look up 政治", exact:true});
+  await word.hover();
+  await expect(page.locator("#lookup")).toHaveClass(/show/);
+  await word.evaluate(node => { (window as any).__hoveredWord = node; });
+  await page.keyboard.press("3");
+  await expect(word).toHaveAttribute("data-word-state", "known");
+  const changes = await page.locator("#replay").evaluate(button => new Promise<number>(resolve => {
+    let count = 0;
+    const observer = new MutationObserver(records => { count += records.length; });
+    observer.observe(button, {attributes:true, attributeFilter:["disabled"]});
+    setTimeout(() => { observer.disconnect(); resolve(count); }, 450);
+  }));
+  expect(changes).toBe(0);
+  expect(await word.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return node === (window as any).__hoveredWord && target?.closest(".word") === node && getComputedStyle(node).cursor === "pointer";
+  })).toBe(true);
+  await expect(page.locator("#lookup")).toHaveClass(/show/);
+  await page.locator("header").hover();
+  await expect(page.locator("#lookup")).not.toHaveClass(/show/);
+});
+
+test("wordmark returns to Watch and YouTube fullscreen keeps outlined subtitles centered below the embed", async ({ page }) => {
+  let allowAnalysis!: () => void;
+  const analysisGate = new Promise<void>(resolve => { allowAnalysis = resolve; });
+  await page.route("**/api/immersion/analyze?*", async route => {
+    await analysisGate;
+    await route.continue();
+  });
+  await page.route("**/api/desktop/search?*", route => route.fulfill({json:{videos:[]}}));
+  await page.goto("/");
+  await page.evaluate(() => window.eval(`
+    source={type:'youtube',id:'abcdefghijk'};
+    youtube={getCurrentTime:()=>1,getPlayerState:()=>2};
+    cues=[{start:0,end:5,text:'“転花 ”技術と「霊花」'}];
+    const player=document.createElement('div'); player.id='player'; $('video').replaceChildren(player);
+    void renderCue(); window.immersedYouTubeFullscreen(true);
+  `));
+  const line = page.locator("#fullscreenStudy .line");
+  await expect(line).toHaveCSS("-webkit-text-stroke-width", "2px");
+  await expect(line).toHaveText("“転花 ”技術と「霊花」");
+  allowAnalysis();
+  const word = page.getByRole("button", {name:"Look up 転花", exact:true});
+  await word.waitFor();
+  await expect(page.locator("#fullscreenStudy #subtitles")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const [player, study, caption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#fullscreenStudy").boundingBox(), line.boundingBox()]);
+  expect(player!.width).toBeCloseTo(study!.width, 0);
+  expect(player!.y + player!.height).toBeLessThanOrEqual(study!.y + 1);
+  expect(caption!.x + caption!.width / 2).toBeCloseTo(player!.x + player!.width / 2, 0);
+  await expect(page.locator("#controls")).toBeHidden();
+  await word.press("Enter");
+  await expect(page.locator("#definitions")).toContainText("may be a name or a term coined for the video");
+  const [expandedPlayer, lookup, sameCaption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#lookup").boundingBox(), line.boundingBox()]);
+  expect(expandedPlayer!.y + expandedPlayer!.height).toBeLessThan(lookup!.y);
+  expect(lookup!.y + lookup!.height).toBeLessThan(sameCaption!.y);
+  expect(sameCaption!.y).toBeCloseTo(caption!.y, 0);
+  await page.evaluate(() => { (window as any).immersedYouTubeFullscreen(false); });
+  await page.getByRole("button", {name:"Back to Watch"}).press("Enter");
+  await expect(page.locator("#watchPage")).toBeVisible();
+  await expect(page.locator("#discovery")).toBeHidden();
+});
+
+test("long automatic captions stay readable and copy without ruby readings", async ({ page }) => {
+  const caption = "いいことと悪いことは半分ずつ。うまくいかないことがあっても、いつまでも落ち込むことはないですね。次の休みは、近くの公園までゆっくり散歩してみようと思っています。";
+  await page.goto("/");
+  await page.evaluate(text => (window as any).eval(`
+    youtube={getCurrentTime:()=>window.__time,getPlayerState:()=>2};
+    window.__time=239.8;
+    source={type:'youtube',id:'abcdefghijk'};
+    transcriptKind='youtube-asr';
+    cues=[{start:236,end:239,text:${JSON.stringify(text)}}];
+    prefs.readings=true;
+    extras.wordStates['落ち込む']='unknown';
+    void renderCue();
+  `), caption);
+  await expect(page.getByRole("button", {name:"Look up 落ち込む", exact:true}).locator("rt")).toHaveText("おちこむ");
+  await page.evaluate(() => (window as any).eval("window.__time=241; renderCue()"));
+  await expect(page.locator("#subtitles .line")).toBeVisible();
+  const copy = await page.locator("#subtitles .line").evaluate(line => {
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const clipboardData = new DataTransfer();
+    line.dispatchEvent(new ClipboardEvent("copy", {clipboardData, bubbles:true, cancelable:true}));
+    return clipboardData.getData("text/plain");
+  });
+  expect(copy).toBe(caption);
+  await page.getByRole("button", {name:"Look up 半分", exact:true}).press("Enter");
+  await expect(page.locator("#definitions .dictionarySense p").first()).toHaveCSS("white-space", "pre-line");
+  await page.getByRole("button", {name:"Close lookup", exact:true}).press("Enter");
+  await page.evaluate(() => (window as any).eval("window.__time=246; renderCue()"));
+  await expect(page.locator("#subtitles")).toBeEmpty();
+});
+
 test("real morphology, level changes and hover pause/resume share the iOS policy", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator("#status")).toHaveText("Ready when you are");
+  await expect(page.locator("#status")).toBeEmpty();
   await page.evaluate(() => {
     (window as unknown as { eval(s: string): void }).eval(
       `youtube={getCurrentTime:()=>0.2,getPlayerState:()=>window.__paused?2:1,pauseVideo:()=>{window.__paused=true},playVideo:()=>{window.__paused=false}}; cues=[{start:0,end:4,text:'猫は政治について話します。'}]; cueIndex=-1; renderCue();`,
@@ -697,7 +835,8 @@ test("opening a video clears its URL and saving offline keeps playback in place"
   await page.locator("#search").getByRole("button").click();
   await expect(page.locator("#query")).toHaveValue("");
   await expect.poll(() => page.evaluate(() => window.eval("cues.length"))).toBe(1);
-  await expect(page.locator(".studyHead")).toHaveText("Watch & read");
+  await expect(page.locator(".studyHead strong")).toHaveText("Watch & read");
+  await expect(page.getByRole("button", {name:"Find in subtitles"})).toBeEnabled();
   await expect(page.locator("#status")).toBeEmpty();
   await page.getByRole("button",{name:"Save video for offline playback",exact:true}).click();
   await expect(page.locator("#downloadLabel")).toHaveText("Saved offline ✓");
@@ -1155,4 +1294,65 @@ test("find in subtitles works from the study pane and skips to the selected Japa
   await expect(page.locator("#subtitles")).toHaveText("図書 館で会いましょう。");
   expect(await page.evaluate(() => window.eval("window.__time"))).toBeCloseTo(65.015);
   expect(await page.evaluate(() => window.eval("window.__state"))).toBe(2);
+});
+
+test('closing a definition preserves the current word until a confirmed caption change arrives', async ({ page }) => {
+  await page.route('**/api/desktop/levels', route => route.fulfill({json:{}}));
+  await page.goto('/');
+  const result = await page.evaluate(async () => window.eval(`(async () => {
+    const cue = {start: 0, end: 2, text: '猫'};
+    youtube = {getCurrentTime: () => .25, getPlayerState: () => 2, pauseVideo() {}};
+    transcriptKind = 'human';
+    cues = [cue];
+    analysisCache.set('猫', [{word:true, text:'猫', lemma:'猫', start:0, end:1}]);
+    await renderCue(.25);
+    const word = document.querySelector('#subtitles .word');
+    const original = cues;
+    selected = wordTokens.get(word);
+    lookupAnchor = word;
+    closeLookup(false);
+    await renderCue(.25);
+    const stable = original === cues && word === document.querySelector('#subtitles .word');
+    transcriptKind = 'generated';
+    const second = {start:2,end:4,text:'語'};
+    cues.push(second);
+    readingJoins.set(ImmersedReadingCues.groupKey(cues), true);
+    readingJoinsDeferred = true;
+    closeLookup(false);
+    return {stable, text:cues[0].text, count:cues.length};
+  })()`));
+  expect(result).toEqual({stable:true, text:'猫語', count:1});
+});
+
+test('a screen correction already in flight waits for the reader to dismiss the definition', async ({page}) => {
+  let allowResponse!: () => void;
+  const hold = new Promise<void>(resolve => { allowResponse = resolve; });
+  await page.route('**/api/immersion/screen-caption?*', async route => {
+    await hold;
+    await route.fulfill({json:{match:{text:'犬'}}});
+  });
+  await page.goto('/');
+  const pending = page.waitForRequest('**/api/immersion/screen-caption?*');
+  await page.evaluate(() => window.eval(`
+    youtube={getCurrentTime:()=>.25,getPlayerState:()=>2,pauseVideo(){}};
+    source={type:'youtube',id:'original'};
+    cues=[{start:0,end:4,text:'猫'}];
+    analysisCache.set('猫',[{word:true,text:'猫',lemma:'猫',start:0,end:1}]);
+    const frameKey=requestGeneration+':'+screenCaptionKey(cues[0]);
+    screenFrames.set(frameKey,{cue:cues[0],original:'猫',text:'犬',confirmations:1});
+    void renderCue(.25);
+    window.pendingFrame=window.immersedVideoText(frameKey,['犬']);
+    void 0;
+  `));
+  await pending;
+  try {
+    const word = page.getByRole('button',{name:'Look up 猫',exact:true});
+    await word.focus();
+    await word.press('Enter');
+    await expect(page.locator('#lookupWord')).toHaveText('猫');
+  } finally { allowResponse(); }
+  await page.evaluate(() => (window as any).pendingFrame);
+  await expect(page.locator('#subtitles')).toContainText('猫');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#subtitles')).toContainText('犬');
 });

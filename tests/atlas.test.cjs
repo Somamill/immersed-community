@@ -20,9 +20,14 @@ test('reported gaps and colloquial expressions resolve without losing caption gl
   }
 });
 test('indexed German search and native metadata are connected', async () => {
-  const [german, english] = await Promise.all([search('Katze'), search('eat')]);
+  let serviceTurn = false;
+  const queries = Promise.all([search('Katze'), search('eat'), search('ice cream')]);
+  setImmediate(() => { serviceTurn = true; });
+  const [german, english, compound] = await queries;
+  assert.ok(serviceTurn, 'the local playback service can run during reverse lookup');
   assert.ok(german.some(e => e.definitions?.some(d => /Katze/.test(d))));
   assert.ok(english.some(e => e.japanese.some(form => form.word === '食べる')));
+  assert.ok(compound.some(e => e.senses.some(s => s.english_definitions.some(d => /ice cream/i.test(d)))));
   const [row] = atlas.lookup('日本語', 'にほんご');
   const entry = atlas.entry(row);
   assert.ok(entry.pitch.length);

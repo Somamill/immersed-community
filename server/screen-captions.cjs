@@ -33,6 +33,23 @@ async function quotedEvidence(sentence, text, raw) {
   }
   return false;
 }
+async function anchoredCaptionSpan(sentence, text, raw) {
+  const anchor = sentence.match(/^[ぁ-ゖァ-ヺ一-龯ー]{6}/u)?.[0];
+  if (!anchor) return null;
+  const offset = text.indexOf(anchor);
+  if (offset <= 0 || text.indexOf(anchor, offset + anchor.length) !== -1) return null;
+  const span = text.slice(offset);
+  let shared = anchor.length;
+  while (shared < sentence.length && sentence[shared] === span[shared]) shared++;
+  const spokenTail = sentence.slice(shared), visibleTail = span.slice(shared);
+  // A shared opening alone can be a repeated phrase. Require another shared
+  // Japanese phrase after the mismatch before comparing the whole span.
+  if (!Array.from(spokenTail.matchAll(/(?=([ぁ-ゖァ-ヺ一-龯ー]{3}))/gu)).some(([, phrase]) => visibleTail.includes(phrase))) return null;
+  const reading = await pronunciation(span);
+  if (reading.length < raw.length * .85 || reading.length > raw.length * 1.15) return null;
+  const score = similarity(raw, reading);
+  return score >= .73 ? { text: span, score, method: 'anchored-caption-span' } : null;
+}
 async function matchScreenCaption(sentence, lines) {
   if (typeof sentence !== 'string' || sentence.length > 1000 || !Array.isArray(lines) || lines.length > 12 || lines.some(l => typeof l !== 'string' || l.length > 300)) return null;
   const key = JSON.stringify([sentence, lines]);
@@ -44,9 +61,13 @@ async function matchScreenCaption(sentence, lines) {
     const text = lines.slice(i, i + count).join('').trim();
     if ((text.match(/[ぁ-ゖァ-ヺ一-龯]/g) || []).length < 6) continue;
     const reading = await pronunciation(text), ratio = reading.length / raw.length;
+    const hasQuote = /[「『“"]/u.test(text);
+    if (ratio > 1.12 && !hasQuote) {
+      const span = await anchoredCaptionSpan(sentence, text, raw);
+      if (span && (!best || span.score > best.score)) best = span;
+    }
     if (ratio < 0.55 || ratio > 1.4) continue;
     const original = similarity(raw, reading), score = Math.max(original, similarity(conversational(raw), conversational(reading)));
-    const hasQuote = /[「『“"]/u.test(text);
     const quoted = original < 0.68 && score >= 0.62 && hasQuote && await quotedEvidence(sentence,text,raw);
     if ((original >= 0.68 || (score >= 0.68 && !hasQuote) || quoted) && (!best || score > best.score)) best = { text, score, method: quoted ? 'quoted-dictionary-match' : 'phonetic-match' };
     // Creator captions often span more than one speech cue. Keep a strongly
