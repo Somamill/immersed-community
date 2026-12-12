@@ -83,6 +83,9 @@ function createMedia({ root, run, recognize }) {
     items = next;
   }
   const get = (id) => items.find((x) => x.id === id);
+  const savedVideo = videoId => items.find(item =>
+    item.videoId === videoId && fs.existsSync(path.join(folder, item.file)));
+
   async function probe(file) {
     const { stdout } = await run(
       "ffprobe",
@@ -544,6 +547,7 @@ function createMedia({ root, run, recognize }) {
       }));
     },
     get,
+    savedVideo,
     importFile,
     download,
     serve,

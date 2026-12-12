@@ -50,9 +50,12 @@ test('embedded player keys and rewind buttons route to subtitle blocks instead o
 test('YouTube native fullscreen keeps Immersed captions and suppresses only the embedded caption layer', async ({page}) => {
   const embed = 'https://www.youtube.com/embed/A2Bdg3cFdPY';
   await page.route(embed, route => route.fulfill({contentType:'text/html', body:`
-    <div id="picture" class="html5-video-container">Video frame text</div>
-    <div class="ytp-caption-window-container" style="display:block">YouTube caption</div>
-    <button id="playerControl">Play</button>`}));
+    <div class="html5-video-player">
+      <div id="picture">Video frame text</div>
+      <div class="ytp-caption-window-container" style="display:block">YouTube caption</div>
+      <button class="ytp-large-play-button">Play video</button>
+      <div class="ytp-chrome-bottom"><button id="playerControl">Play</button></div>
+    </div>`}));
   await page.goto('/');
   await page.evaluate(frameURL => (window as any).eval(`(async () => {
     window.fullscreenRequests = [];
@@ -64,7 +67,8 @@ test('YouTube native fullscreen keeps Immersed captions and suppresses only the 
     document.getElementById('video').replaceChildren(frame);
     window.addEventListener('message', event => {
       if (event.source === frame.contentWindow && event.data?.type === 'mock-native-shortcut') {
-        window.immersedYouTubeFullscreenShortcut(event.data.exitFullscreen);
+        if (event.data.wordStatus) window.immersedWordShortcut(event.data.wordStatus);
+        else window.immersedYouTubeFullscreenShortcut(event.data.exitFullscreen);
       }
     });
     source = {type:'youtube', id:'A2Bdg3cFdPY'};
@@ -107,7 +111,16 @@ test('YouTube native fullscreen keeps Immersed captions and suppresses only the 
   await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
   await frame.locator('#picture').dblclick();
   await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
-  await frame.locator('#picture').dblclick();
+  await frame.locator('#playerControl').focus();
+  await page.getByRole('button', {name:'Look up 分析',exact:true}).hover();
+  await expect(page.locator('#lookup')).toHaveClass(/show/);
+  for (const [key, state] of [['1','unknown'], ['2','learning'], ['3','known'], ['4','ignored']]) {
+    await frame.locator('#playerControl').press(key);
+    await expect(page.locator('#wordStates').getByRole('button', { name: 'Mark ' + state, exact:true })).toHaveAttribute('aria-pressed', 'true');
+  }
+  await frame.locator('#playerControl').dblclick();
+  await expect(frame.locator('.ytp-caption-window-container')).toBeHidden();
+  await frame.getByRole('button', {name:'Play video',exact:true}).dblclick();
   await expect(frame.locator('.ytp-caption-window-container')).toBeVisible();
   expect(await page.evaluate(() => (window as any).fullscreenRequests)).toEqual([true,false,true,false,true,false]);
 });

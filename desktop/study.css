@@ -116,7 +116,6 @@ main {
   grid-template-columns: minmax(430px, 1.5fr) minmax(340px, 1fr);
   gap: 22px;
   padding: 22px max(24px, 3vw);
-  max-width: 1800px;
   margin: auto;
   height: calc(100vh - 82px);
 }
@@ -1263,12 +1262,10 @@ html[data-dot-theme] body button.understanding { background: transparent; border
 /* Keep the official YouTube player clear above the centered study area. */
 .video.youtubeFullscreen {
   --caption-height: max(0px, min(clamp(124px, 20dvh, 160px), calc(100dvh - 200px)));
-  --study-height: var(--caption-height);
 }
-.video.youtubeFullscreen.lookupExpanded { --study-height: max(0px, min(550px, calc(100dvh - 200px))); }
 .video.nativeYouTubeFullscreen { position: fixed; inset: 0; z-index: 1000; }
-.video.youtubeFullscreen #player, .video.youtubeFullscreen iframe { height: calc(100% - var(--study-height)); bottom: auto; }
-.youtubeFullscreen .fullscreenStudy { top: auto; height: var(--study-height); padding: 0; }
+.video.youtubeFullscreen #player, .video.youtubeFullscreen iframe { height: calc(100% - var(--caption-height)); bottom: auto; }
+.youtubeFullscreen .fullscreenStudy { top: auto; height: var(--caption-height); padding: 0; }
 .youtubeFullscreen #subtitles, .netflixFocus #subtitles { --subtitle-size: clamp(26px, 3.2vw, 38px); }
 .youtubeFullscreen .fullscreenStudy .subtitles {
   width: min(1100px, 100%); height: var(--caption-height); max-height: 100%;
@@ -1276,9 +1273,8 @@ html[data-dot-theme] body button.understanding { background: transparent; border
 }
 .youtubeFullscreen .fullscreenStudy .line { pointer-events: auto; }
 .youtubeFullscreen .fullscreenStudy :is(.controls, .speechProgress) { display: none; }
-.youtubeFullscreen .exitVideoFullscreen { top: calc(100% - var(--study-height) + 8px); }
-.youtubeFullscreen .fullscreenWake { height: var(--study-height); }
-.youtubeFullscreen.lookupExpanded .exitVideoFullscreen { visibility: hidden; }
+.youtubeFullscreen .exitVideoFullscreen { top: calc(100% - var(--caption-height) + 8px); }
+.youtubeFullscreen .fullscreenWake { height: var(--caption-height); }
 
 .ankiPreview:not(:empty) { display: grid; gap: 8px; margin: 12px 0; }
 .ankiPreview p { white-space: pre-wrap; overflow-wrap: anywhere; }
