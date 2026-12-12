@@ -4,7 +4,7 @@
   if (!['www.youtube.com','www.youtube-nocookie.com'].includes(location.hostname) || !location.pathname.startsWith('/embed/')) return;
   const bridge = window.webkit?.messageHandlers?.immersedPlayer;
   const post = payload => bridge?.postMessage(payload);
-  let studyFullscreen = false;
+  let studyFullscreen = false, lookupActive = false;
   const originalDisplay = new Map();
   function updateCaptions() {
     if (!studyFullscreen) {
@@ -25,11 +25,20 @@
   window.addEventListener('message', event => {
     if (event.source !== window.parent || !/^http:\/\/127\.0\.0\.1:\d+$/.test(event.origin) ||
         event.data?.type !== 'immersed-study-fullscreen' || typeof event.data.active !== 'boolean') return;
-    studyFullscreen = event.data.active;
-    updateCaptions();
+    lookupActive = event.data.lookupActive === true;
+    if (studyFullscreen !== event.data.active) {
+      studyFullscreen = event.data.active;
+      updateCaptions();
+    }
   });
   document.addEventListener('keydown', event => {
     if(event.ctrlKey||event.altKey||event.metaKey||event.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
+    if (!bridge || event.isComposing) return;
+    if (lookupActive && /^[1-4]$/.test(event.key)) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (!event.repeat) post({wordStatus: event.key});
+      return;
+    }
     if (event.key.toLowerCase() === 'f' || (event.key === 'Escape' && studyFullscreen)) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -41,8 +50,11 @@
     event.preventDefault();event.stopImmediatePropagation();post({direction});
   },true);
   document.addEventListener('dblclick', event => {
-    const surface = event.target.closest?.('video, .html5-video-container, .ytp-cued-thumbnail-overlay');
-    if (!bridge || event.button !== 0 || !surface || event.target.closest?.('button, a, input, [role="button"]')) return;
+    const target = event.target;
+    if (!bridge || event.button !== 0 ||
+        !target.closest?.('.html5-video-player, video, .html5-video-container, .ytp-cued-thumbnail-overlay') ||
+        target.closest('.ytp-chrome-top, .ytp-chrome-bottom, .ytp-popup, .ytp-ce-element, a, input') ||
+        (target.closest('button, [role="button"]') && !target.closest('.ytp-large-play-button'))) return;
     event.preventDefault(); event.stopImmediatePropagation(); post({exitFullscreen:false});
   },true);
   const labelButtons = () => {

@@ -75,15 +75,18 @@ test("wordmark returns to Watch and YouTube fullscreen keeps outlined subtitles 
     await analysisGate;
     await route.continue();
   });
+  await page.setViewportSize({ width: 2560, height: 1080 });
   await page.route("**/api/desktop/search?*", route => route.fulfill({json:{videos:[]}}));
   await page.goto("/");
   await page.evaluate(() => window.eval(`
+    showWatch();
     source={type:'youtube',id:'abcdefghijk'};
     youtube={getCurrentTime:()=>1,getPlayerState:()=>2};
     cues=[{start:0,end:5,text:'“転花 ”技術と「霊花」'}];
     const player=document.createElement('div'); player.id='player'; $('video').replaceChildren(player);
     void renderCue(); window.immersedYouTubeFullscreen(true);
   `));
+  await expect(page.locator("#watchPage")).toHaveCSS("width", "2560px");
   const line = page.locator("#fullscreenStudy .line");
   await expect(line).toHaveCSS("-webkit-text-stroke-width", "2px");
   await expect(line).toHaveText("“転花 ”技術と「霊花」");
@@ -99,9 +102,15 @@ test("wordmark returns to Watch and YouTube fullscreen keeps outlined subtitles 
   await word.press("Enter");
   await expect(page.locator("#definitions")).toContainText("may be a name or a term coined for the video");
   const [expandedPlayer, lookup, sameCaption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#lookup").boundingBox(), line.boundingBox()]);
-  expect(expandedPlayer!.y + expandedPlayer!.height).toBeLessThan(lookup!.y);
+  expect(expandedPlayer).toEqual(player);
   expect(lookup!.y + lookup!.height).toBeLessThan(sameCaption!.y);
   expect(sameCaption!.y).toBeCloseTo(caption!.y, 0);
+  for (const [key, state] of [["1", "unknown"], ["2", "learning"], ["3", "known"], ["4", "ignored"]]) {
+    await page.keyboard.press(key);
+    await expect(page.locator("#wordStates").getByRole("button", { name: "Mark " + state, exact: true })).toHaveAttribute("aria-pressed", "true");
+  }
+  await page.keyboard.press("Escape");
+  expect(await page.locator("#player").boundingBox()).toEqual(player);
   await page.evaluate(() => { (window as any).immersedYouTubeFullscreen(false); });
   await page.getByRole("button", {name:"Back to Watch"}).press("Enter");
   await expect(page.locator("#watchPage")).toBeVisible();
@@ -820,6 +829,51 @@ test("fullscreen keeps live word lookup and speed control inside the video", asy
   await expect(page.locator(".studyCard #subtitles")).toBeVisible();
   await expect(page.locator(".studyCard #controls")).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("immersed.mac.options")!).playbackRate)).toBe(1.5);
+});
+
+test("a pasted YouTube link opens the embed when metadata requires verification", async ({ page }) => {
+  await page.route("**/api/desktop/video-info?*", route => route.fulfill({ status: 403, json: {
+    code: "youtube_verification_required", error: "YouTube requires verification.",
+  } }));
+  await page.route("**/api/desktop/transcribe?*", route => route.fulfill({ json: {
+    status: "unavailable", message: "YouTube requires verification before Immersed can fetch captions or audio. Try again later.",
+    canRetry: true,
+  } }));
+  await page.goto("/");
+  await page.evaluate(() => window.eval(`
+    extras.originalOnly = true;
+    loadYouTubeAPI = () => Promise.resolve();
+    window.YT = { Player: class {
+      constructor(id, options) {
+        document.getElementById(id).dataset.videoId = options.videoId;
+        queueMicrotask(() => options.events.onReady());
+      }
+      getCurrentTime() { return 0; }
+      setPlaybackRate() {}
+    } };
+  `));
+  await page.locator("#query").fill("https://youtu.be/ug2v_FjRUUk?si=d4anOWVrqkpJNfh6");
+  await page.locator("#search").getByRole("button").click();
+  await expect(page.locator("#player")).toHaveAttribute("data-video-id", "ug2v_FjRUUk");
+  await expect(page.locator("#status")).toContainText("YouTube requires verification");
+  await expect(page.locator("#retrySubtitles")).toBeVisible();
+});
+
+test("a pasted YouTube link automatically opens its saved local video", async ({ page }) => {
+  let youtubeRequests = 0;
+  await page.route("**/api/desktop/video-info?*", route => route.fulfill({ json: { localMediaId: "local", localPosition: 11 } }));
+  await page.route("**/api/desktop/library?*", route => route.fulfill({ json: { items: [
+    { id: "local", videoId: "ug2v_FjRUUk", title: "Local video", duration: 60 },
+  ] } }));
+  await page.route("**/api/desktop/transcribe?*", route => { youtubeRequests++; return route.abort(); });
+  await page.route("https://www.youtube.com/**", route => { youtubeRequests++; return route.abort(); });
+  await page.goto("/");
+  await page.locator("#query").fill("https://youtu.be/ug2v_FjRUUk");
+  await page.locator("#search").getByRole("button").click();
+  await expect(page.locator("#video > video")).toHaveAttribute("src", "/api/desktop/media?id=local");
+  await expect(page.locator("#query")).toBeEmpty();
+  await expect(page.getByRole("button", { name: "Open subtitles…" })).toHaveCount(0);
+  expect(youtubeRequests).toBe(0);
 });
 
 test("opening a video clears its URL and saving offline keeps playback in place", async ({ page }) => {

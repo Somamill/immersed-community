@@ -437,6 +437,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                   let object = message.body as? [String: Any] else { return }
             if let direction = object["direction"] as? Int, [-1,1].contains(direction) {
                 web.evaluateJavaScript("window.immersedPlayback?.('skip',\(direction))", completionHandler: nil)
+            } else if let key = object["wordStatus"] as? String, ["1", "2", "3", "4"].contains(key) {
+                web.evaluateJavaScript("window.immersedWordShortcut?.(\(key.debugDescription))", completionHandler: nil)
             } else if let exit = object["exitFullscreen"] as? Bool {
                 web.evaluateJavaScript("window.immersedYouTubeFullscreenShortcut?.(\(exit))", completionHandler: nil)
             }

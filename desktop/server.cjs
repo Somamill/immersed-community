@@ -11,7 +11,7 @@ const { createCaptionFrames } = require("./caption-frames.cjs");
 const { parseYouTubeCaptions, captionFormat, normalizeCaptionCache } = require("./captions.cjs");
 const { desktopSetup } = require("./setup.cjs");
 const { run: execute, signalGroup } = require("./process.cjs");
-const { youtubeAccessFailure } = require("./youtube-errors.cjs");
+const { youtubeAccessFailure, captionTrackRateLimited } = require("./youtube-errors.cjs");
 const anki = require("./anki.cjs").createAnki();
 const processAbort = new AbortController();
 const run = (file, args, options = {}) =>
@@ -265,7 +265,19 @@ const media = createMedia({
   run,
   recognize,
 });
+function savedSubtitleFile(id) {
+  if (!validId(id)) return null;
+  try {
+    const cues = JSON.parse(fs.readFileSync(path.join(cache, id + "-imported.json"), "utf8"));
+    return { status: "ready", source: "human", imported: true, cues };
+  } catch (error) {
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    return null;
+  }
+}
 function state(id, quality = "balanced", migrate = false) {
+  const saved = savedSubtitleFile(id);
+  if (saved) return saved;
   const key = id + ":" + quality, active = jobs.get(key);
   if (active && ["processing", "queued", "unavailable"].includes(active.status))
     return focusedSpeech.withCheckpoint(path.join(cache,id+"-"+quality+".partial.json"),active);
@@ -294,7 +306,7 @@ async function transcribe(id, quality = "balanced") {
   videoPreparations.set(key, controller);
   try {
     folder = fs.mkdtempSync(path.join(os.tmpdir(), "immersed-asr-"));
-    let captionAccessFailure;
+    let captionErrors;
     try {
       const { stderr } = await run(
         "yt-dlp",
@@ -325,9 +337,9 @@ async function transcribe(id, quality = "balanced") {
         ],
         { timeout: 45000, maxBuffer: 1024 * 1024, signal: controller.signal },
       );
-      captionAccessFailure = youtubeAccessFailure(stderr);
+      captionErrors = stderr;
     } catch (error) {
-      captionAccessFailure = youtubeAccessFailure(error.stderr);
+      captionErrors = error.stderr;
     }
     let info = {};
     try {
@@ -338,41 +350,38 @@ async function transcribe(id, quality = "balanced") {
     const files = fs
       .readdirSync(folder)
       .filter((name) => /^audio\.ja(?:-JP|-orig)?\.json3$/.test(name));
-    const subtitle =
-      files.find((name) =>
-        Object.keys(info.subtitles || {}).some(
-          (lang) => name === "audio." + lang + ".json3",
-        ),
-      ) ||
-      files.find((name) => name.includes("ja-orig")) ||
-      files[0];
-    const authored =
-      subtitle &&
-      Object.keys(info.subtitles || {}).some(
-        (lang) => subtitle === "audio." + lang + ".json3",
-      );
-    if (subtitle && (authored || (quality !== "accurate" && originalLanguage(info) === "ja"))) {
-      const cues = parseYouTubeCaptions(
-        JSON.parse(fs.readFileSync(path.join(folder, subtitle), "utf8")),
-      );
-      if (cues.length) {
-        const result = { cues, captionFormat, source: authored ? "human" : "youtube-asr" };
-        fs.writeFileSync(
-          path.join(cache, id + "-" + quality + ".json"),
-          JSON.stringify(result),
-        );
-        jobs.set(key, { status: "ready", ...result });
-        return;
+    const authoredTracks = new Set(Object.keys(info.subtitles || {}).map(lang => "audio." + lang + ".json3"));
+    const order = name => authoredTracks.has(name) ? 0 : name === "audio.ja-orig.json3" ? 1 : 2;
+    for (const subtitle of files.sort((a, b) => order(a) - order(b))) {
+      if (controller.signal.aborted) break;
+      const authored = authoredTracks.has(subtitle);
+      if (!authored && (quality === "accurate" || originalLanguage(info) !== "ja")) continue;
+      let cues;
+      try {
+        cues = parseYouTubeCaptions(JSON.parse(fs.readFileSync(path.join(folder, subtitle), "utf8")));
+      } catch {
+        continue; // An interrupted caption download can leave incomplete JSON.
       }
+      if (!cues.length) continue;
+      const result = { cues, captionFormat, source: authored ? "human" : "youtube-asr" };
+      fs.writeFileSync(path.join(cache, id + "-" + quality + ".json"), JSON.stringify(result));
+      jobs.set(key, { status: "ready", ...result });
+      return;
     }
     if (controller.signal.aborted) throw Error("Preparation paused for the current video");
-    if (captionAccessFailure) throw Object.assign(Error(captionAccessFailure.message), { youtube: captionAccessFailure });
+    const captionAccessFailure = youtubeAccessFailure(captionErrors);
+    const canTryAudio = captionTrackRateLimited(captionErrors) && Array.isArray(info.formats) &&
+      info.formats.some(format => format?.acodec && format.acodec !== "none");
+    if (captionAccessFailure && !canTryAudio) {
+      throw Object.assign(Error(captionAccessFailure.message), { youtube: captionAccessFailure });
+    }
     jobs.set(key, { status: "processing", stage: "Preparing video audio" });
     await run(
       "yt-dlp",
       [
         "--no-playlist",
         "--no-progress",
+        ...(canTryAudio ? ["--retries", "0", "--extractor-retries", "0"] : []),
         "--max-filesize",
         "1G",
         "-f",
@@ -416,7 +425,7 @@ async function transcribe(id, quality = "balanced") {
     const issue = e.youtube || (e.tool === "yt-dlp" && youtubeAccessFailure(e.stderr));
     jobs.set(key, {
       status: controller.signal.aborted || e.code === "BACKGROUND_PAUSED" ? "paused" : "unavailable",
-      message: controller.signal.aborted ? "Preparation paused while another video is active" : issue?.message || String(e.message).slice(0, 240),
+      message: controller.signal.aborted ? "Preparation paused while another video is active" : issue?.message || (e.tool === "yt-dlp" ? "Immersed could not fetch audio from YouTube. Try again later." : String(e.message).slice(0, 240)),
       canRetry: true,
       ...(issue && !controller.signal.aborted && { code: issue.code, retryAt: Date.now() + 60_000 }),
     });
@@ -582,14 +591,18 @@ async function fallback(req, res) {
   if (url.pathname === "/api/desktop/video-info" && req.method === "GET") {
     const id = url.searchParams.get("videoId");
     if (!validId(id)) return json(res, 400, { error: "Invalid video ID" });
-    return json(res, 200, await videoInfo(id));
+    const saved = media.savedVideo(id);
+    return json(res, 200, saved ? { localMediaId: saved.id, localPosition: saved.progress?.position } : await videoInfo(id));
   }
   if (
     url.pathname === "/api/desktop/local-transcript" &&
     ["GET", "POST"].includes(req.method)
   ) {
     const id = url.searchParams.get("id");
-    if (!media.get(id)) return json(res, 404, { error: "Media not found" });
+    const item = media.get(id);
+    if (!item) return json(res, 404, { error: "Media not found" });
+    const saved = savedSubtitleFile(item.videoId);
+    if (saved) return json(res, 200, saved);
     if (req.method === "POST") {
       if (url.searchParams.get("prefetch") !== "true") {
         foregroundSpeech = null;
@@ -633,6 +646,12 @@ async function fallback(req, res) {
     const id = url.searchParams.get("videoId"),
       key = id + ":" + quality;
     if (!validId(id)) return json(res, 400, { error: "Invalid video ID" });
+    const saved = savedSubtitleFile(id);
+    if (saved) return json(res, 200, saved);
+    if (jobs.get(key)?.status === "unavailable") {
+      const local = media.savedVideo(id);
+      if (local) return json(res, 200, { status: "local-copy", localMediaId: local.id });
+    }
     if (req.method === "POST" && jobs.get(key)?.retryAt > Date.now()) {
       return json(res, 200, state(id, quality));
     }
@@ -812,7 +831,12 @@ const server = http.createServer(async (req, res) => {
     await fallback(req, res);
   } catch (error) {
     const issue = error.tool === "yt-dlp" && youtubeAccessFailure(error.stderr);
-    if (issue && !res.headersSent) return json(res, issue.status, { error: issue.message, code: issue.code });
+    if (error.tool === "yt-dlp" && !res.headersSent) {
+      return json(res, issue?.status ?? 502, {
+        error: issue?.message ?? "Immersed could not fetch this video from YouTube. Try again later.",
+        ...(issue && { code: issue.code }),
+      });
+    }
     if (!res.headersSent)
       json(res, 400, { error: String(error.message).slice(0, 240) });
     else res.destroy();

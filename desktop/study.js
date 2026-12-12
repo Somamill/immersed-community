@@ -238,7 +238,7 @@ async function api(route, params = {}, method = "GET", body, signal) {
     },
   );
   const data = await response.json();
-  if (!response.ok) throw Error(data.error || "Request failed");
+  if (!response.ok) throw Object.assign(Error(data.error || "Request failed"), { code: data.code });
   return data;
 }
 function cacheSet(cache, key, value, max = 250) {
@@ -550,7 +550,7 @@ function loadYouTubeAPI() {
   });
   return youtubeReady;
 }
-async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = false) {
+async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = false, pastedLink = false) {
   showWatch();
   stopMedia();
   source = { type: "youtube", id, title: title || id };
@@ -559,6 +559,11 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
   try {
     const info = await api("desktop/video-info", { videoId: id });
     if (generation !== requestGeneration) return;
+    if (info.localMediaId) {
+      if (idFrom($("query").value) === id) $("query").value = "";
+      await openLocal(info.localMediaId, startAt ?? info.localPosition ?? positions["youtube:" + id] ?? null);
+      return;
+    }
     if ((extras.originalOnly || fromJapaneseDiscovery) && info.language !== "ja" && (!fromJapaneseDiscovery || info.language)) {
       status(
         "This video’s original language is not confirmed as Japanese. Change “Original Japanese only” in Settings to open it.",
@@ -577,7 +582,9 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
     source.title = info.title || source.title;
   } catch (error) {
     if (generation !== requestGeneration) return;
-    if (extras.originalOnly && !fromJapaneseDiscovery) {
+    // Metadata and the official embed can have different access restrictions.
+    const providerBlocked = error.code === "youtube_verification_required" || error.code === "youtube_rate_limited";
+    if (extras.originalOnly && !fromJapaneseDiscovery && !(pastedLink && providerBlocked)) {
       status(
         "Original language could not be checked. Try again, or turn off “Original Japanese only” in Settings.",
         true,
@@ -615,7 +622,7 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
         },
         onReady: () => {
           youtube.setPlaybackRate(Number(extras.playbackRate || 1));
-          syncYouTubeCaptions();
+          syncYouTubeStudy();
           void beginTranscript();
         },
         onError: (e) =>
@@ -740,7 +747,9 @@ window.addEventListener("pagehide", () => {
 });
 async function openLocal(id, time = null) {
   showWatch();
+  const generation = requestGeneration;
   const item = (await refreshLibrary()).find((x) => x.id === id);
+  if (generation !== requestGeneration) return;
   if (!item) throw Error("This media is no longer in the library.");
   stopMedia();
   source = {
@@ -885,6 +894,23 @@ async function beginTranscript(retry = false) {
     }
   }
 }
+function applyTranscriptCues(data) {
+  if (Array.isArray(data.cues) && (data.cues.length || data.windowed)) {
+    const previous = JSON.stringify(cues[cueIndex]);
+    transcriptKind = data.source || "generated";
+    cues = transcriptKind === "human" ? data.cues : ImmersedReadingCues.apply(data.cues.map(restoredScreenCaption), readingJoins);
+    const active = cues.findLastIndex(
+      (c) => c.start <= currentTime() && currentTime() < c.end,
+    );
+    if (JSON.stringify(cues[active]) !== previous) {
+      cueIndex = -1;
+      renderGeneration++;
+    } else cueIndex = active;
+    if (!cues.length) $("subtitles").textContent = "";
+
+    void renderCue();
+  }
+}
 async function pollTranscript(watch) {
   const { route, params, controller, generation } = watch;
   if (!studyVisible() || transcriptWatch !== watch || controller.signal.aborted || generation !== requestGeneration) return;
@@ -901,27 +927,18 @@ async function pollTranscript(watch) {
     const progress = [data.status, data.phase, data.processedSeconds, data.cues?.length].join(":");
     watch.delay = progress === watch.progress && !moved ? Math.min(5000, watch.delay * 2) : 350;
     watch.progress = progress;
-    if (Array.isArray(data.cues) && (data.cues.length || data.windowed)) {
-      const previous = JSON.stringify(cues[cueIndex]);
-      transcriptKind = data.source || "generated";
-      cues = transcriptKind === "human" ? data.cues : ImmersedReadingCues.apply(data.cues.map(restoredScreenCaption), readingJoins);
-      const active = cues.findLastIndex(
-        (c) => c.start <= currentTime() && currentTime() < c.end,
-      );
-      if (JSON.stringify(cues[active]) !== previous) {
-        cueIndex = -1;
-        renderGeneration++;
-      } else cueIndex = active;
-      if (!cues.length) $("subtitles").textContent = "";
-
-      void renderCue();
-    }
+    applyTranscriptCues(data);
     speechProgress(data);
     if (data.status === "ready") {
       watch.finished = true;
       status("");
 
       void sampleCoverage();
+      return;
+    }
+    if (data.status === "local-copy") {
+      watch.finished = true;
+      await openLocal(data.localMediaId, currentTime());
       return;
     }
     if (["paused", "unavailable"].includes(data.status)) {
@@ -1137,11 +1154,8 @@ function positionLookup() {
   const right = x + (viewport?.width ?? innerWidth);
   const bottom = y + (viewport?.height ?? innerHeight);
   const youtubeFocus = $("video").classList.contains("youtubeFullscreen");
-  $("video").classList.toggle("lookupExpanded", youtubeFocus);
-  const panel = document.querySelector(".youtubeFullscreen .fullscreenStudy")?.getBoundingClientRect();
-  const leftEdge = Math.max(x, panel?.left ?? x) + 12;
-  const rightEdge = Math.min(right, panel?.right ?? right) - 12;
-  const topEdge = Math.max(y, panel?.top ?? y) + 12, bottomEdge = Math.min(bottom, panel?.bottom ?? bottom) - 12;
+  const leftEdge = x + 12, rightEdge = right - 12;
+  const topEdge = y + 12, bottomEdge = bottom - 12;
   const width = Math.max(1, Math.min(440, rightEdge - leftEdge));
   const netflixFocus = document.body.classList.contains("netflixFocus");
   const fullscreen = document.fullscreenElement || netflixFocus || youtubeFocus;
@@ -1206,8 +1220,8 @@ function closeLookup(resume = true) {
   cancelLookupHover();
   clearTimeout(leaveTimer); leaveTimer = null;
   $("lookup").classList.remove("show");
-  $("video").classList.remove("lookupExpanded");
   selected = null;
+  syncYouTubeStudy();
   lookupRevision++;
   if (netflix && document.body.classList.contains("netflixFocus")) setNetflixLookupExpanded(false);
   lookupCue = null;
@@ -1279,6 +1293,7 @@ async function openLookup(token, pinned = false, anchor = null, searchEntry = nu
   }
   lookupPinned = pinned;
   selected = token;
+  syncYouTubeStudy();
   const definitions = searchEntry ? { data: [searchEntry] } : dictionaryFor(token);
   const revision = ++lookupRevision;
   $("phraseMeaning").hidden = true;
@@ -1495,7 +1510,7 @@ function setWordState(state) {
 }
 for (const [key,state] of Object.entries(wordStates)) {
   const item = button('', () => setWordState(state)); item.dataset.state = state;
-  item.setAttribute('aria-label','Mark '+state); item.title = stateLabel(state)+' · '+key;
+  item.setAttribute('aria-label','Mark '+state); item.setAttribute('aria-keyshortcuts', key); item.title = stateLabel(state)+' · '+key;
   item.append(el('kbd',key),el('span',stateLabel(state))); $("wordStates").append(item);
 }
 window.immersedWordShortcut = key => { if (!selected) return false; const state=wordStates[key]; if (!state) return false; setWordState(state); return true; };
@@ -2772,7 +2787,7 @@ if (ImmersedNetflix.netflixURL(value)) { $("query").value = ""; openNetflix(valu
       const time = raw?.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
       if (time) startAt = Number(time[1] || 0) * 3600 + Number(time[2] || 0) * 60 + Number(time[3] || 0);
     } catch {}
-    void loadVideo(id, undefined, startAt);
+    void loadVideo(id, undefined, startAt, false, true);
   } else if (value) {
     discoveryTopic = "";
     showDiscovery(value.slice(0, 120));
@@ -2793,13 +2808,16 @@ if (netflix) { window.webkit?.messageHandlers?.immersed?.postMessage({ action: "
   }
 }
 let nativeYouTubeFullscreen = false;
-function syncYouTubeCaptions() {
+function syncYouTubeStudy() {
   const frame = youtube?.getIframe?.();
   if (!frame?.src) return;
   const origin = new URL(frame.src).origin;
   if (origin !== "https://www.youtube.com" && origin !== "https://www.youtube-nocookie.com") return;
-  frame.contentWindow?.postMessage({ type: "immersed-study-fullscreen", active:
-    nativeYouTubeFullscreen || document.fullscreenElement === $("video") }, origin);
+  frame.contentWindow?.postMessage({
+    type: "immersed-study-fullscreen",
+    active: nativeYouTubeFullscreen || document.fullscreenElement === $("video"),
+    lookupActive: Boolean(selected),
+  }, origin);
 }
 function exitVideoFullscreen() {
   if (nativeYouTubeFullscreen) {
@@ -2851,7 +2869,7 @@ function restoreFullscreenStudy() {
 }
 function updateFullscreenStudy() {
   const active = nativeYouTubeFullscreen || document.fullscreenElement === $("video");
-  syncYouTubeCaptions();
+  syncYouTubeStudy();
   if (active && !fullscreenHomes.size) {
     $("video").classList.add("fullscreenActive");
     $("video").classList.toggle("youtubeFullscreen", source?.type === "youtube");
