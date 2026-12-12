@@ -116,6 +116,8 @@ When YouTube rate-limits or requires verification for a subtitle request, Immers
 
 A 35-second natural-speech excerpt from the reported video took 10.30 seconds in fast mode and 13.57 seconds in accuracy mode on an M1 Pro with 16 GB memory, after model downloads. These measurements include worker startup and exclude network/download time. They are a short smoke benchmark, not a guarantee for every file or every M1 configuration.
 
+Immersed uses a matching saved video automatically and generates Japanese subtitles from its audio when an original track is unavailable. For online playback, Immersed can still try to obtain the audio when only the subtitle track is rate-limited. If access to the audio is blocked too and there is no saved copy, transcription cannot start until audio is available. Subtitle files attached with an earlier build remain available automatically.
+
 Private, restricted, region-blocked, DRM-protected, unavailable or embedding-disabled videos can remain inaccessible. No implementation can promise support or perfect transcription for every YouTube video. See [validation details](MACOS-VALIDATION.md).
 
 ## Data and attribution
