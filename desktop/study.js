@@ -556,8 +556,17 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
   source = { type: "youtube", id, title: title || id };
   const generation = requestGeneration;
   status("Checking original language…");
+  let cached;
   try {
-    const info = await api("desktop/video-info", { videoId: id });
+    const local = await api("desktop/video-info", {videoId:id,local:"1",quality:extras.speechQuality});
+    if (generation !== requestGeneration) return;
+    if (local.localMediaId) {
+      if (idFrom($("query").value) === id) $("query").value = "";
+      await openLocal(local.localMediaId, startAt ?? local.localPosition ?? positions["youtube:" + id] ?? null);
+      return;
+    }
+    cached = local.transcript;
+    const info = await api("desktop/video-info", {videoId:id,quick:"1"});
     if (generation !== requestGeneration) return;
     if (info.localMediaId) {
       if (idFrom($("query").value) === id) $("query").value = "";
@@ -602,6 +611,7 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
   const target = el("div");
   target.id = "player";
   $("video").append(target);
+  void beginTranscript(false, 0, cached, startAt ?? positions["youtube:" + id] ?? 0);
   try {
     await loadYouTubeAPI();
     if (generation !== requestGeneration) return;
@@ -623,7 +633,6 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
         onReady: () => {
           youtube.setPlaybackRate(Number(extras.playbackRate || 1));
           syncYouTubeStudy();
-          void beginTranscript();
         },
         onError: (e) =>
           status(
@@ -842,6 +851,7 @@ const studyVisible = () => nativeStudyVisible && document.visibilityState !== "h
 function stopTranscriptRequest() {
   clearTimeout(pollTimer);
   transcriptWatch?.poll?.abort();
+  transcriptWatch?.review?.abort();
   transcriptRequest?.abort();
   transcriptRequest = null;
   transcriptWatch = null;
@@ -856,8 +866,10 @@ function studyVisibilityChanged() {
     appUpdateRequest = null;
     // Let an explicitly started job checkpoint in the service. Only stop observation.
     transcriptWatch?.poll?.abort();
+    transcriptWatch?.review?.abort();
   } else {
-    if (transcriptWatch && !transcriptWatch.starting && !transcriptWatch.finished) void pollTranscript(transcriptWatch);
+    if (transcriptWatch?.retryAfter) scheduleTranscriptRetry(transcriptWatch);
+    else if (transcriptWatch && !transcriptWatch.starting && !transcriptWatch.finished) void pollTranscript(transcriptWatch);
     void checkAutomaticUpdate();
   }
 }
@@ -866,7 +878,7 @@ window.immersedWindowVisibility = visible => {
   studyVisibilityChanged();
 };
 $("retrySubtitles").onclick = () => void beginTranscript(true);
-async function beginTranscript(retry = false) {
+async function beginTranscript(retry = false, retries = 0, cached = null, at = currentTime()) {
   if (!source || !["youtube", "local"].includes(source.type)) return;
   stopTranscriptRequest();
   const controller = new AbortController();
@@ -875,17 +887,21 @@ async function beginTranscript(retry = false) {
   const params = {
     [local ? "id" : "videoId"]: source.id,
     quality: extras.speechQuality,
-    at: currentTime(),
+    ...(local ? {} : {since:0}),
+    at,
   };
   const route = local ? "desktop/local-transcript" : "desktop/transcribe";
-  const watch = { route, params, controller, generation: requestGeneration, starting: true, delay: 350 };
+  const watch = { route, params, controller, generation: requestGeneration, retries, starting: true, delay: 350 };
   transcriptWatch = watch;
   status("Preparing Japanese subtitles…");
   speechProgress({ status: "processing" });
   try {
-    await api(route, retry ? { ...params, retry: "true" } : params, "POST", undefined, controller.signal);
+    const previous = await cached;
+    if (controller.signal.aborted) return;
+    const data = previous?.status === "ready" ? previous : await api(route, retry ? { ...params, retry: "true" } : params, "POST", undefined, controller.signal);
+    if (controller.signal.aborted) return;
     watch.starting = false;
-    void pollTranscript(watch);
+    void pollTranscript(watch, data?.status === "ready" && Array.isArray(data.cues) ? data : null);
   } catch (error) {
     if (!controller.signal.aborted && transcriptWatch === watch) {
       status(error.message, true);
@@ -899,9 +915,7 @@ function applyTranscriptCues(data) {
     const previous = JSON.stringify(cues[cueIndex]);
     transcriptKind = data.source || "generated";
     cues = transcriptKind === "human" ? data.cues : ImmersedReadingCues.apply(data.cues.map(restoredScreenCaption), readingJoins);
-    const active = cues.findLastIndex(
-      (c) => c.start <= currentTime() && currentTime() < c.end,
-    );
+    const active = ImmersedSubtitlePlayback.activeIndex(cues, currentTime());
     if (JSON.stringify(cues[active]) !== previous) {
       cueIndex = -1;
       renderGeneration++;
@@ -911,7 +925,42 @@ function applyTranscriptCues(data) {
     void renderCue();
   }
 }
-async function pollTranscript(watch) {
+function scheduleTranscriptRetry(watch) {
+  clearTimeout(pollTimer);
+  if (!studyVisible() || transcriptWatch !== watch) return;
+  pollTimer = setTimeout(() => {
+    if (transcriptWatch === watch && studyVisible()) void beginTranscript(true, watch.retries + 1);
+  }, Math.max(0, watch.retryAfter - Date.now()));
+}
+function reviewPlayback(time) {
+  const watch = transcriptWatch;
+  if (!watch?.original || selected || !studyVisible()) return;
+  const bucket = Math.floor(time / 24);
+  if (watch.pendingPatch) {
+    const patch = watch.pendingPatch;
+    watch.pendingPatch = null;
+    // Keep on-screen corroborated text when the acoustic result overlaps it.
+    if (!cues.some(c => c.screenVerified && c.start < patch.end && c.end > patch.start)) {
+      const before = cues.filter(c => c.end <= patch.start);
+      const after = cues.filter(c => c.start >= patch.end);
+      cues = before.concat(patch.cues, after);
+      cueIndex = -1;
+      void renderCue(time);
+    }
+  }
+  if (watch.review || watch.checked.has(bucket) || performance.now() < (watch.nextReview || 0)) return;
+  const controller = new AbortController();
+  watch.review = controller;
+  api("desktop/caption-review", {videoId:watch.params.videoId, quality:watch.params.quality, at:time}, "POST", undefined, controller.signal)
+    .then(patch => {
+      if (transcriptWatch !== watch || controller.signal.aborted) return;
+      if (patch.busy) { watch.nextReview = performance.now() + 1500; return; }
+      watch.checked.add(bucket);
+      if (patch.cues?.length) watch.pendingPatch = patch;
+    }).catch(() => { watch.nextReview = performance.now() + 60000; })
+    .finally(() => { watch.review = null; });
+}
+async function pollTranscript(watch, initial = null) {
   const { route, params, controller, generation } = watch;
   if (!studyVisible() || transcriptWatch !== watch || controller.signal.aborted || generation !== requestGeneration) return;
   watch.poll?.abort();
@@ -922,17 +971,19 @@ async function pollTranscript(watch) {
     const at = currentTime();
     const moved = source?.type === "youtube" && Math.abs(at - params.at) >= 5;
     if (moved) params.at = at;
-    const data = await api(route, params, moved ? "PUT" : "GET", undefined, poll.signal);
+    const data = initial || await api(route, params, moved ? "PUT" : "GET", undefined, poll.signal);
     if (stale()) return;
     const progress = [data.status, data.phase, data.processedSeconds, data.cues?.length].join(":");
     watch.delay = progress === watch.progress && !moved ? Math.min(5000, watch.delay * 2) : 350;
     watch.progress = progress;
+    if (data.revision != null) params.since = data.revision;
     applyTranscriptCues(data);
     speechProgress(data);
     if (data.status === "ready") {
       watch.finished = true;
       status("");
-
+      watch.original = data.source === "youtube-asr" && source?.type === "youtube";
+      watch.checked = new Set();
       void sampleCoverage();
       return;
     }
@@ -946,6 +997,12 @@ async function pollTranscript(watch) {
       status(data.message || (data.status === "paused" ? "Subtitle preparation paused." : "Speech recognition failed."), data.status === "unavailable");
       $("retrySubtitles").textContent = data.status === "paused" ? "Resume subtitles" : "Retry subtitles";
       $("retrySubtitles").hidden = data.canRetry === false;
+      if (data.status === "unavailable" && data.code === "youtube_rate_limited" && watch.retries < 3 && Number.isFinite(data.retryAt)) {
+        watch.retryAfter = Math.max(data.retryAt, Date.now() + 60000 * 2 ** watch.retries);
+        status("YouTube is limiting requests. Subtitles will retry automatically.");
+        $("retrySubtitles").hidden = true;
+        scheduleTranscriptRetry(watch);
+      }
       return;
     }
     status(
@@ -3140,6 +3197,7 @@ function tick(t) {
       } catch {}
     }
     void renderCue(time);
+    reviewPlayback(time);
     scanCurrentVideoCaption(t);
     const hasMedia = !!(localMedia || youtube || netflix);
     if ($("play").disabled === hasMedia) $("play").disabled = !hasMedia;

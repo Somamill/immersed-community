@@ -4,6 +4,15 @@ Dates use Asia/Tokyo. Each released update has a matching Git tag and GitHub Rel
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-20
+
+Improve automatic subtitle recovery
+
+### Changed
+
+- Try a single local speech-recognition fallback when YouTube throttles Japanese subtitles, then retry automatically with bounded backoff.
+- Repair unreliable short YouTube auto-caption passages using locally recognized, time-aligned audio when the provider permits the audio download.
+
 ## [1.1.0] - 2026-11-30
 
 Immersed 1.1.0

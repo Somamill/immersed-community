@@ -25,6 +25,29 @@ test("a hidden study window stops polling and visibility does not resume paused 
   await expect.poll(() => writes).toBe(2);
 });
 
+test("a subtitle rate limit retries generation automatically with bounded delay", async ({ page }) => {
+  await page.clock.install();
+  let attempts = 0;
+  await page.route("**/api/desktop/transcribe?*", route => {
+    if (route.request().method() === "POST") attempts++;
+    if (attempts === 1) return route.fulfill({ json: {
+      status: "unavailable", code: "youtube_rate_limited", canRetry: true,
+      retryAt: Date.now() + 1000, message: "YouTube is limiting requests.",
+    } });
+    return route.fulfill({ json: {
+      status: "ready", source: "generated", cues: [{ start: 0, end: 4, text: "字幕を自動生成しました。" }],
+    } });
+  });
+  await page.goto("/");
+  await page.evaluate(() => window.eval('source={type:"youtube",id:"AAAAAAAAAAA"};beginTranscript()'));
+  await expect(page.locator("#status")).toHaveText("YouTube is limiting requests. Subtitles will retry automatically.");
+  await expect(page.getByRole("button", { name: "Retry subtitles" })).toBeHidden();
+  await page.clock.fastForward(60_000);
+  await expect.poll(() => attempts).toBe(2);
+  await expect(page.locator("#subtitles")).toContainText("字幕を自動生成しました。");
+  await expect(page.locator("#status")).toHaveText("");
+});
+
 test("superseding a transcript request drops a delayed failure from the old video", async ({ page }) => {
   let receivedOld: () => void;
   let finishOld: () => void;

@@ -6,6 +6,14 @@ Apply the [Apple and Android product standard](CROSS_PLATFORM_STANDARD.md) to re
 
 ## 1. Release brief before assets or metadata
 
+### Verify the release source before TestFlight or App Review
+
+1. For each platform, identify the last public build and the newest internal build. Look up their source commits in the release records. Check GitHub main, open product pull requests, the Mac release worktrees and relevant uncommitted files. A larger build number or a more recent checkout date does not establish which design shipped.
+2. Compare the Store target with those release sources. Trace missing screens, assets and user flows to their branches. Keep each developer’s working copy intact. Reconcile intended changes in a separate checkout and verify the result against the candidate on GitHub. Ask the owner about competing designs when the intended behavior is ambiguous.
+3. Test the changed workflows in the packaged app, including any feature that might disappear during a merge. Compare a native capture of each affected screen with the approved design. Match the listing and reviewer instructions to that same artifact, and open any sample file mentioned in the instructions.
+4. Record the Git commit, package checksum, platform, version, build number and TestFlight build ID together in the release packet. Recheck the source and selected build immediately before submission. If the source changes, rebuild or record why the packaged inputs are identical.
+5. For a public release authorized by Max, select automatic release after approval unless he requests a different rollout. Read back the release setting and the submission status for each platform. Keep GitHub Actions disabled.
+
 Before preparing the release presentation, use [Product flow, character, and earned retention](PRODUCT_FLOW.md) and the app's product brief to check the first task, useful return, evidence freshness, and the match between Store claims and the real first session.
 
 Identify the App Store ID, bundle ID, platform, storefront/localization, selected build and source commit. Read the app's local marketing brief, Store-scope document, current listing and review messages. A repository version, archived metadata file or successful upload is not proof of what is live. Keep Store and community capabilities separate.

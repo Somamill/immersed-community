@@ -265,11 +265,32 @@ const media = createMedia({
   run,
   recognize,
 });
+const diskTranscripts = new Map();
+function readTranscript(file) {
+  const stat = fs.statSync(file, {throwIfNoEntry:false});
+  if (!stat) return null;
+  const previous = diskTranscripts.get(file);
+  if (previous && previous.ino === stat.ino && previous.mtime === stat.mtimeMs && previous.size === stat.size) return previous.value;
+  const value = JSON.parse(fs.readFileSync(file, "utf8"));
+  diskTranscripts.set(file, {ino:stat.ino, mtime:stat.mtimeMs, size:stat.size, value});
+  if (diskTranscripts.size > 6) diskTranscripts.delete(diskTranscripts.keys().next().value);
+  return value;
+}
+const transcriptRevisions = new WeakMap();
+let nextTranscriptRevision = 0;
+function sendTranscript(res, url, data) {
+  if (!url.searchParams.has("since") || !Array.isArray(data.cues)) return json(res, 200, data);
+  if (!transcriptRevisions.has(data.cues)) transcriptRevisions.set(data.cues, ++nextTranscriptRevision);
+  const revision = transcriptRevisions.get(data.cues);
+  const unchanged = url.searchParams.get("since") === String(revision);
+  return json(res, 200, {...data, cues:unchanged ? undefined : data.cues, revision});
+}
+const reviewCaptions = require("./caption-review.cjs").createCaptionReview({run, recognize});
 function savedSubtitleFile(id) {
   if (!validId(id)) return null;
   try {
-    const cues = JSON.parse(fs.readFileSync(path.join(cache, id + "-imported.json"), "utf8"));
-    return { status: "ready", source: "human", imported: true, cues };
+    const cues = readTranscript(path.join(cache, id + "-imported.json"));
+    return cues ? { status: "ready", source: "human", imported: true, cues } : null;
   } catch (error) {
     if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
     return null;
@@ -287,7 +308,9 @@ function state(id, quality = "balanced", migrate = false) {
   }
   const file = path.join(cache,id+"-"+quality+".json");
   try {
-    const stored = JSON.parse(fs.readFileSync(file,"utf8")), normalized = normalizeCaptionCache(stored,quality);
+    const stored = readTranscript(file);
+    if (!stored) return focusedSpeech.withCheckpoint(path.join(cache,id+"-"+quality+".partial.json"),jobs.get(key)||{status:"idle"});
+    const normalized = normalizeCaptionCache(stored,quality);
     if (!normalized) return {status:"idle"};
     if (migrate && normalized !== stored) {
       const backup=file+".rolling-v1.bak";
@@ -328,9 +351,9 @@ async function transcribe(id, quality = "balanced") {
           "1G",
           "--write-subs",
           "--sub-langs",
-          "ja,ja-JP,ja-orig",
+          "ja,ja-.*",
           "--sub-format",
-          "json3",
+          "json3/vtt/srt",
           "-o",
           path.join(folder, "audio.%(ext)s"),
           "https://www.youtube.com/watch?v=" + id,
@@ -349,16 +372,29 @@ async function transcribe(id, quality = "balanced") {
     } catch {}
     const files = fs
       .readdirSync(folder)
-      .filter((name) => /^audio\.ja(?:-JP|-orig)?\.json3$/.test(name));
-    const authoredTracks = new Set(Object.keys(info.subtitles || {}).map(lang => "audio." + lang + ".json3"));
-    const order = name => authoredTracks.has(name) ? 0 : name === "audio.ja-orig.json3" ? 1 : 2;
+      .filter((name) => /^audio\.ja(?:-[\w-]+)?\.(json3|vtt|srt)$/i.test(name));
+    const authoredTracks = new Set(Object.keys(info.subtitles || {}));
+    const authoredFile = name => authoredTracks.has(name.split(".")[1]);
+    const order = name => authoredFile(name) ? 0 : name === "audio.ja-orig.json3" ? 1 : 2;
     for (const subtitle of files.sort((a, b) => order(a) - order(b))) {
       if (controller.signal.aborted) break;
-      const authored = authoredTracks.has(subtitle);
+      const authored = authoredFile(subtitle);
       if (!authored && (quality === "accurate" || originalLanguage(info) !== "ja")) continue;
       let cues;
       try {
-        cues = parseYouTubeCaptions(JSON.parse(fs.readFileSync(path.join(folder, subtitle), "utf8")));
+        const text = fs.readFileSync(path.join(folder, subtitle), "utf8");
+        if (subtitle.endsWith(".json3")) {
+          const track = JSON.parse(text);
+          cues = parseYouTubeCaptions(track);
+          if (!authored) {
+            const confidence = new Map((track.events || []).filter(event => Array.isArray(event?.segs))
+              .map(event => [event.tStartMs, event.segs.filter(seg => seg.utf8?.trim()).map(seg => seg.acAsrConf)]));
+            for (const cue of cues) {
+              const scores = confidence.get(Math.round(cue.start * 1000));
+              if (scores?.length) cue.review = scores.some(score => !Number.isFinite(score) || score < 160);
+            }
+          }
+        } else cues = require("../src/subtitles.ts").parseSubtitles(text);
       } catch {
         continue; // An interrupted caption download can leave incomplete JSON.
       }
@@ -370,35 +406,44 @@ async function transcribe(id, quality = "balanced") {
     }
     if (controller.signal.aborted) throw Error("Preparation paused for the current video");
     const captionAccessFailure = youtubeAccessFailure(captionErrors);
-    const canTryAudio = captionTrackRateLimited(captionErrors) && Array.isArray(info.formats) &&
-      info.formats.some(format => format?.acodec && format.acodec !== "none");
+    // Caption throttling does not prove that the separate audio endpoint is
+    // unavailable. Try the on-device speech path once, without extractor retry
+    // bursts; YouTube verification and other access failures still stop here.
+    const canTryAudio = captionTrackRateLimited(captionErrors);
     if (captionAccessFailure && !canTryAudio) {
       throw Object.assign(Error(captionAccessFailure.message), { youtube: captionAccessFailure });
     }
     jobs.set(key, { status: "processing", stage: "Preparing video audio" });
-    await run(
-      "yt-dlp",
-      [
-        "--no-playlist",
-        "--no-progress",
-        ...(canTryAudio ? ["--retries", "0", "--extractor-retries", "0"] : []),
-        "--max-filesize",
-        "1G",
-        "-f",
-        "bestaudio/best",
-        "-o",
-        path.join(folder, "audio.%(ext)s"),
-        "https://www.youtube.com/watch?v=" + id,
-      ],
-      { timeout: 10 * 60_000, maxBuffer: 1024 * 1024, signal: controller.signal },
-    );
+    try {
+      await run(
+        "yt-dlp",
+        [
+          "--no-playlist",
+          "--no-progress",
+          ...(canTryAudio ? ["--retries", "0", "--extractor-retries", "0"] : []),
+          "--max-filesize",
+          "1G",
+          "-f",
+          "bestaudio/best",
+          "-o",
+          path.join(folder, "audio.%(ext)s"),
+          "https://www.youtube.com/watch?v=" + id,
+        ],
+        { timeout: 10 * 60_000, maxBuffer: 1024 * 1024, signal: controller.signal },
+      );
+    } catch (error) {
+      // Keep the useful caption-throttle reason if the independent audio
+      // attempt also fails without a more specific YouTube access error.
+      if (canTryAudio && !youtubeAccessFailure(error.stderr)) error.youtube = captionAccessFailure;
+      throw error;
+    }
     const file = fs
       .readdirSync(folder)
       .find(
         (f) =>
           f.startsWith("audio.") &&
           !f.endsWith(".part") &&
-          !f.endsWith(".json3") &&
+          ! /\.(json3|vtt|srt)$/i.test(f) &&
           !f.endsWith(".json"),
       );
     if (!file) throw Error("Video audio could not be accessed.");
@@ -465,7 +510,7 @@ async function videoInfo(id, { quick = false } = {}) {
   if (videoInfoCache.has(id)) return videoInfoCache.get(id);
   if (videoInfoPending.has(id)) return videoInfoPending.get(id);
   const task = (async () => {
-    if(quick) { try { const info=await youtubeMetadata.info(id);if(info?.language) {videoInfoCache.set(id,info);if(videoInfoCache.size>100)videoInfoCache.delete(videoInfoCache.keys().next().value);return info;} } catch { /* Compatibility fallback below. */ } }
+    if(quick) { try { const info=await youtubeMetadata.info(id);if(info?.language && info.duration > 180) {videoInfoCache.set(id,info);if(videoInfoCache.size>100)videoInfoCache.delete(videoInfoCache.keys().next().value);return info;} } catch { /* Compatibility fallback below. */ } }
     const { stdout } = await run(
       "yt-dlp",
       [
@@ -588,11 +633,31 @@ async function fallback(req, res) {
     }
     return json(res, 200, media.progress(id, data));
   }
+  if (url.pathname === "/api/desktop/caption-review" && req.method === "POST") {
+    const id = url.searchParams.get("videoId"), at = Number(url.searchParams.get("at"));
+    if (!validId(id) || !Number.isFinite(at) || at < 0 || at > 86400) return json(res,400,{error:"Invalid caption position"});
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    const quality = url.searchParams.get("quality") === "accurate" ? "accurate" : "balanced";
+    const info = videoInfoCache.get(id);
+    try {
+      const result = await reviewCaptions(id, at, state(id, quality), [info?.title,info?.channel].filter(Boolean).join("。 "),
+        AbortSignal.any([controller.signal, processAbort.signal]));
+      if (!res.destroyed) return json(res,200,result);
+    } catch {
+      if (!res.destroyed) return json(res,503,{error:"Audio review unavailable"});
+    }
+    return;
+  }
   if (url.pathname === "/api/desktop/video-info" && req.method === "GET") {
     const id = url.searchParams.get("videoId");
     if (!validId(id)) return json(res, 400, { error: "Invalid video ID" });
     const saved = media.savedVideo(id);
-    return json(res, 200, saved ? { localMediaId: saved.id, localPosition: saved.progress?.position } : await videoInfo(id));
+    if (!saved && url.searchParams.get("local") === "1") {
+      const transcript = state(id,quality);
+      return json(res,200,transcript.status === "ready" ? {transcript} : {});
+    }
+    return json(res, 200, saved ? { localMediaId: saved.id, localPosition: saved.progress?.position } : await videoInfo(id, {quick:url.searchParams.get("quick") === "1"}));
   }
   if (
     url.pathname === "/api/desktop/local-transcript" &&
@@ -647,13 +712,13 @@ async function fallback(req, res) {
       key = id + ":" + quality;
     if (!validId(id)) return json(res, 400, { error: "Invalid video ID" });
     const saved = savedSubtitleFile(id);
-    if (saved) return json(res, 200, saved);
+    if (saved) return sendTranscript(res,url,saved);
     if (jobs.get(key)?.status === "unavailable") {
       const local = media.savedVideo(id);
       if (local) return json(res, 200, { status: "local-copy", localMediaId: local.id });
     }
     if (req.method === "POST" && jobs.get(key)?.retryAt > Date.now()) {
-      return json(res, 200, state(id, quality));
+      return sendTranscript(res, url, state(id, quality));
     }
     if (req.method === "POST") {
       foregroundSpeech = key; pausedSpeech.delete(key);
@@ -676,7 +741,7 @@ async function fallback(req, res) {
       jobs.set(key, { status: "processing", stage: "Preparing video audio" });
       void transcribe(id, quality);
     }
-    return json(res, 200, state(id, quality));
+    return sendTranscript(res, url, state(id, quality));
   }
   if (req.method !== "GET")
     return json(res, 405, { error: "Method not allowed" });

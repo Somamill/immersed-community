@@ -68,7 +68,7 @@ test("lookup stays under a stationary cursor and playback skips redundant contro
   await expect(page.locator("#lookup")).not.toHaveClass(/show/);
 });
 
-test("wordmark returns to Watch and YouTube fullscreen keeps outlined subtitles centered below the embed", async ({ page }) => {
+test("wordmark returns to Watch and YouTube fullscreen keeps outlined subtitles centered on the picture", async ({ page }) => {
   let allowAnalysis!: () => void;
   const analysisGate = new Promise<void>(resolve => { allowAnalysis = resolve; });
   await page.route("**/api/immersion/analyze?*", async route => {
@@ -96,7 +96,9 @@ test("wordmark returns to Watch and YouTube fullscreen keeps outlined subtitles 
   await expect(page.locator("#fullscreenStudy #subtitles")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const [player, study, caption] = await Promise.all([page.locator("#player").boundingBox(), page.locator("#fullscreenStudy").boundingBox(), line.boundingBox()]);
   expect(player!.width).toBeCloseTo(study!.width, 0);
-  expect(player!.y + player!.height).toBeLessThanOrEqual(study!.y + 1);
+  expect(player!.height).toBeCloseTo(study!.height, 0);
+  expect(caption!.y).toBeGreaterThan(player!.y);
+  expect(caption!.y + caption!.height).toBeLessThan(player!.y + player!.height);
   expect(caption!.x + caption!.width / 2).toBeCloseTo(player!.x + player!.width / 2, 0);
   await expect(page.locator("#controls")).toBeHidden();
   await word.press("Enter");

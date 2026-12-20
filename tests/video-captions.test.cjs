@@ -25,7 +25,7 @@ test('balanced captions migrate to blocks while accurate uses local speech and c
  await request('bbbbbbbbbbb','accurate','POST');const creator=await until(async()=>{const d=await request('bbbbbbbbbbb','accurate');return d.status==='ready'&&d;});assert.equal(creator.source,'human');assert.equal(creator.cues.length,1);assert.equal(fs.readFileSync(log,'utf8').trim().split('\n').length,1);
 });
 
-test('YouTube verification and rate limits stop the audio fallback and preserve usable captions', { timeout: 15000 }, async t => {
+test('YouTube rate limits try one local speech fallback while verification stops and usable captions remain', { timeout: 15000 }, async t => {
  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'immersed-youtube-access-'));
  const log = path.join(dir, 'calls');
  const tool = path.join(dir, 'yt-dlp');
@@ -55,7 +55,8 @@ test('YouTube verification and rate limits stop the audio fallback and preserve 
    }
    process.exit(0);
  }
- if (id !== 'bbbbbbbbbbb') console.error('WARNING: HTTP Error 429: Too Many Requests');
+ if (id === 'aaaaaaaaaaa' && captions) console.error("ERROR: Unable to download video subtitles for 'ja': HTTP Error 429: Too Many Requests");
+ if (id === 'aaaaaaaaaaa' && !captions) console.error('WARNING: HTTP Error 429: Too Many Requests');
  if (id === 'bbbbbbbbbbb') {
    console.error("ERROR: [youtube] ug2v_FjRUUk: Sign in to confirm you’re not a bot. See https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp for how to manually pass cookies. Also see https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies for tips on effectively exporting YouTube cookies");
  }
@@ -120,6 +121,13 @@ test('YouTube verification and rate limits stop the audio fallback and preserve 
    const retried = await (await request('transcribe', id, 'POST')).json();
    assert.equal(retried.retryAt, denied.retryAt);
  }
+ const attempted = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+ assert.deepEqual(attempted.filter(call => call.id === 'aaaaaaaaaaa'), [
+   { id: 'aaaaaaaaaaa', captions: true }, { id: 'aaaaaaaaaaa', captions: false },
+ ]);
+ assert.deepEqual(attempted.filter(call => call.id === 'bbbbbbbbbbb'), [
+   { id: 'bbbbbbbbbbb', captions: true },
+ ]);
  await request('transcribe', 'ccccccccccc', 'POST');
  const result = await until(async () => {
    const value = await (await request('transcribe', 'ccccccccccc')).json();
@@ -128,7 +136,10 @@ test('YouTube verification and rate limits stop the audio fallback and preserve 
  assert.equal(result.source, 'human');
  assert.equal(result.cues[0].text, '日本語です');
  const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
- assert.deepEqual(calls, ['aaaaaaaaaaa','bbbbbbbbbbb','ccccccccccc'].map(id => ({ id, captions: true })));
+ assert.deepEqual(calls, [
+   { id: 'aaaaaaaaaaa', captions: true }, { id: 'aaaaaaaaaaa', captions: false },
+   { id: 'bbbbbbbbbbb', captions: true }, { id: 'ccccccccccc', captions: true },
+ ]);
  await request('transcribe', 'ddddddddddd', 'POST');
  const generated = await until(async () => {
    const value = await (await request('transcribe', 'ddddddddddd')).json();

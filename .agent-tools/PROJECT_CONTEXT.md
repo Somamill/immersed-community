@@ -20,7 +20,7 @@ The Watch tab and wordmark provide the same return-to-Watch action. Re-selecting
 
 Renderer playback shortcuts respect composition, text editing and native Space activation on focused buttons.
 
-The localhost API distinguishes yt-dlp verification and HTTP 429 errors from recognition failures. Keep complete subprocess diagnostics internal. A blocked YouTube subtitle request keeps any usable captions and backs off without immediately requesting audio from the same provider.
+The localhost API distinguishes yt-dlp verification and HTTP 429 errors from recognition failures. Keep complete subprocess diagnostics internal. A subtitle-only HTTP 429 triggers one audio-only fallback attempt with extractor retries disabled, then automatic bounded retry if YouTube also blocks media. Sign-in verification failures do not trigger an audio retry. Speech recognition runs locally after audio is available; the app cannot guarantee generation when YouTube refuses both captions and audio. Existing YouTube auto-caption tracks can be checked against a short, bounded audio segment on the local model, but those reviews also require that segment to be downloadable.
 
 Caption analysis prepares the next line without issuing dictionary requests for unread words. Cached analysis renders lookup targets without a plain-text redraw. Hover starts one word lookup during its dwell, while phrase and context work reuse bounded caches. The Netflix renderer indexes normalized text for complete tracks and resolves repeated captions by the playback clock.
 

@@ -18,6 +18,8 @@ When asked to complete, check, or fix requirements for a registered dot. product
 
 Use the [dot. control standard](https://github.com/Somamill/dot-brand-kit/blob/main/docs/CONTROLS.md#shared-action-meanings) for import, search, dismissal and selection. Use an arrow into a tray for file import, a magnifier for search and an xmark for standalone dismissal. Prefer native navigation and selection when available. Mark custom selection visually and announce it to assistive technology. Reuse existing localized control labels, app accents and feature workflows.
 
+For each registered app, follow the [swipe interaction standard](https://github.com/Somamill/dot-brand-kit/blob/main/docs/CONTROLS.md#swipes-and-direct-manipulation). Check each native navigation, sheet, actionable row and content surface when changing it. Include a non-gesture equivalent, protect editing and scrolling, and test completed and canceled gestures on the relevant platform.
+
 ## App version and Git naming
 
 - Give each app and independently shipped edition its own `MAJOR.MINOR.PATCH` series. Increase MAJOR for intentionally incompatible changes to a supported public contract, such as dropping a supported platform or removing compatibility with existing user data. Increase MINOR for backwards-compatible features and PATCH for backwards-compatible fixes. Reset lower numbers when a higher number increases. Use `1.0.0` for the first stable release. For an existing pre-stable `0.x` series, ship intentional breaking changes in a new minor version and document them.

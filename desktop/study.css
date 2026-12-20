@@ -1272,22 +1272,19 @@ html[data-dot-theme] body button.understanding { background: transparent; border
   .lookup.show, .fullscreenStudy, .discoveryPage:not([hidden]) { animation: none; }
 }
 
-/* Keep the official YouTube player clear above the centered study area. */
-.video.youtubeFullscreen {
-  --caption-height: max(0px, min(clamp(124px, 20dvh, 160px), calc(100dvh - 200px)));
-}
+/* Overlay stays in the picture; opening a dictionary never resizes the embed. */
 .video.nativeYouTubeFullscreen { position: fixed; inset: 0; z-index: 1000; }
-.video.youtubeFullscreen #player, .video.youtubeFullscreen iframe { height: calc(100% - var(--caption-height)); bottom: auto; }
-.youtubeFullscreen .fullscreenStudy { top: auto; height: var(--caption-height); padding: 0; }
+.video.youtubeFullscreen #player, .video.youtubeFullscreen iframe { height: 100%; }
+.youtubeFullscreen .fullscreenStudy { inset: 0; justify-content: flex-end; padding: 0 0 clamp(60px, 9vh, 104px); }
 .youtubeFullscreen #subtitles, .netflixFocus #subtitles { --subtitle-size: clamp(26px, 3.2vw, 38px); }
 .youtubeFullscreen .fullscreenStudy .subtitles {
-  width: min(1100px, 100%); height: var(--caption-height); max-height: 100%;
-  padding: 24px 16px 8px; margin: 0; pointer-events: none;
+  width: min(1100px, 94%); max-height: 66vh; height: auto; margin: 0; padding: 8px 12px;
+  overflow-y: auto; pointer-events: none;
 }
 .youtubeFullscreen .fullscreenStudy .line { pointer-events: auto; }
 .youtubeFullscreen .fullscreenStudy :is(.controls, .speechProgress) { display: none; }
-.youtubeFullscreen .exitVideoFullscreen { top: calc(100% - var(--caption-height) + 8px); }
-.youtubeFullscreen .fullscreenWake { height: var(--caption-height); }
+.youtubeFullscreen .exitVideoFullscreen { top: 12px; }
+.youtubeFullscreen .fullscreenWake { display: none; }
 
 .ankiPreview:not(:empty) { display: grid; gap: 8px; margin: 12px 0; }
 .ankiPreview p { white-space: pre-wrap; overflow-wrap: anywhere; }
