@@ -426,3 +426,24 @@ test('Netflix ruby readings never duplicate words in original caption text',asyn
   });
   expect(captions).toEqual(['俺は助け損になっちまう','助け損','助け損']);
 });
+
+test('revisited live Netflix cue refreshes the cached seek index without adding a row', async ({page}) => {
+  await page.addInitScript(() => { (window as any).webkit = {messageHandlers:{immersed:{postMessage(){}}}}; });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Netflix',exact:true}).click();
+  const indexes = await page.evaluate(() => (window as any).eval(`
+    const emit = window.immersedNetflixEvent;
+    emit({event:'state',id:'123',time:1,paused:true});
+    emit({event:'line',time:1,text:'また会いました。'});
+    emit({event:'line',time:3,text:''});
+    // Start a fresh index after the first encounter; the next encounter will
+    // extend this same saved line as the visible-only stream advances.
+    cues = cues.slice();
+    const before = ImmersedSubtitlePlayback.activeIndex(cues,4);
+    emit({event:'line',time:1,text:'また会いました。'});
+    emit({event:'line',time:5,text:''});
+    [before, ImmersedSubtitlePlayback.activeIndex(cues,4), cues.length, cues[0].end];
+  `));
+  expect(indexes).toEqual([-1,0,1,5]);
+  await expect(page.locator('#subtitles')).toBeEmpty();
+});

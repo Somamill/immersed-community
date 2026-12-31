@@ -489,7 +489,7 @@ window.immersedNetflixEvent = data => {
     if (netflix.fullTrack) { void renderCue(); return; }
     // If the player exposes only its current line, retain encountered blocks for
     // backward navigation. Never invent future words or transcribe its audio.
-    if (netflix.liveCue) netflix.liveCue.end = Math.max(netflix.liveCue.start + .05, at);
+    if (netflix.liveCue) ImmersedSubtitlePlayback.updateCueEnd(cues, netflix.liveCue, Math.max(netflix.liveCue.start + .05, at));
     netflix.liveCue = null;
     if (text) {
       let cue = cues.find(c => c.text === text && c.start <= at && at < c.end);
