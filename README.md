@@ -1,30 +1,16 @@
-# immersed-community
+# Immersed. community edition
 
-Immersed. community edition for studying Japanese on Mac with video, audio, subtitle lookup and vocabulary tools.
+[![Releases: Mac](https://img.shields.io/badge/Releases-Mac-26374D?style=flat&logo=github&logoColor=white)](https://github.com/Somamill/immersed-community/releases/latest) [![Docs: Previews](https://img.shields.io/badge/Docs-Previews-26374D?style=flat&logo=github&logoColor=white)](#windows-and-linux-previews) [![Support: Open](https://img.shields.io/badge/Support-Open-26374D?style=flat&logo=github&logoColor=white)](SUPPORT.md)
 
-[Mac downloads](https://github.com/Somamill/immersed-community/releases) · [Support](SUPPORT.md)
+[Download for Mac](https://github.com/Somamill/immersed-community/releases/latest) | [Windows and Linux](#windows-and-linux-previews) | [Install guide](#install-on-mac) | [Mac features](#mac-features) | [Support](SUPPORT.md) | [Support Max on Ko-fi](https://ko-fi.com/somamill)
 
-**Documentation:** English · [日本語](OVERVIEW.ja.md) · [Deutsch](OVERVIEW.de.md)
+<img src="assets/icon.png" width="96" alt="Immersed. community app icon">
 
-<p align="center"><img src="assets/icon.png" width="72" alt="Immersed app icon" /></p>
-<h1 align="center">Immersed.</h1>
-<p align="center"><strong>Learn Japanese from what you want to watch.</strong><br />A free, open-source Japanese immersion player. Full Mac edition and Windows/Linux previews.</p>
+**Learn Japanese from what you want to watch.** A free, open-source Japanese immersion player for video, audio, subtitle lookup and vocabulary.
 
-<p align="center">
-  <a href="https://github.com/Somamill/immersed-community/releases/latest"><img src="https://img.shields.io/github/v/release/Somamill/immersed-community?style=flat-square&amp;logo=apple&amp;label=Mac%20release&amp;color=36754e" alt="Latest Mac release" /></a>
-  <a href="https://github.com/Somamill/immersed-community/releases"><img src="https://img.shields.io/github/downloads/Somamill/immersed-community/total?style=flat-square&amp;logo=github&amp;label=Downloads&amp;color=36754e" alt="GitHub release downloads" /></a>
-  <a href="https://github.com/Somamill/immersed-community/stargazers"><img src="https://img.shields.io/github/stars/Somamill/immersed-community?style=flat-square&amp;logo=github&amp;label=Stars&amp;color=866419" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/Code-MIT-476253?style=flat-square" alt="MIT code license" /></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/Somamill/immersed-community/releases/latest"><strong>Download for Mac</strong></a> |
-  <a href="#mac-features">Mac features</a> |
-  <a href="#install-on-mac">Install guide</a> |
-  <a href="#windows-and-linux-previews">Windows and Linux</a> |
-  <a href="CHANGELOG.md">Changelog</a> |
-  <a href="SUPPORT.md">Support</a>
-</p>
+- **Signed Apple Silicon Mac release:** [v1.1.1](https://github.com/Somamill/immersed-community/releases/tag/v1.1.1), with macOS 13.5+ support.
+- **Published Windows 11 x64 and Linux x64 portable previews:** [v1.1.0](https://github.com/Somamill/immersed-community/releases/tag/v1.1.0). The newer [development candidate](https://github.com/Somamill/immersed-community/pull/19) has local package and fixture checks, but native graphical acceptance remains open; its binaries are not public releases.
+- **Documents:** English · [日本語](OVERVIEW.ja.md) · [Deutsch](OVERVIEW.de.md) · [Changelog](CHANGELOG.md) · [MIT code license](LICENSE)
 
 <img src="docs/images/mac/watch-lookup.webp" alt="Immersed Mac app playing an original bookstore demo beside an interactive Japanese caption and the dictionary entry for 本屋" width="1600" />
 
@@ -94,7 +80,7 @@ To update a stable install, run `brew update` and `brew upgrade Somamill/immerse
 
 ## Windows and Linux previews
 
-[Download the Windows 11 or Linux x64 archive](https://github.com/Somamill/immersed-community/releases/latest). Extract and open the portable app. [Setup and platform differences](docs/WINDOWS-LINUX.md) lists the local tools for importing media, dictionary setup and CPU speech recognition.
+[Download the Windows 11 x64 ZIP or Linux x64 tar.gz from v1.1.0](https://github.com/Somamill/immersed-community/releases/tag/v1.1.0). The newer v1.1.1 release currently contains Mac assets only. Extract the intended preview archive and open the portable app on a supported desktop. [Setup and platform differences](docs/WINDOWS-LINUX.md) lists the local tools for importing media, dictionary setup and CPU speech recognition.
 
 ## iPhone and iPad
 

@@ -1,6 +1,6 @@
 # Windows and Linux portable previews
 
-From [GitHub Releases](https://github.com/Somamill/immersed-community/releases/latest), choose the archive for your x64 computer and verify the accompanying SHA-256 if needed. Keep the extracted files together. The previews include a native application window, Chromium and the local study service.
+From the [v1.1.0 preview release](https://github.com/Somamill/immersed-community/releases/tag/v1.1.0), choose the Windows or Linux archive for your x64 computer and verify its accompanying SHA-256. The newer v1.1.1 release is Mac-only; development package candidates are not published downloads. Keep the extracted files together. The previews include a native application window, Chromium and the local study service.
 
 ## Windows 11 x64
 
