@@ -4,6 +4,10 @@ Dates use Asia/Tokyo. Each released update has a matching Git tag and GitHub Rel
 
 ## [Unreleased]
 
+### Fixed
+
+- Return a clean unavailable response for missing or damaged local media instead of an aborted request or misleading successful metadata read. Keep the library record and playback position available for recovery.
+
 ## [1.1.1] - 2026-12-20
 
 Improve automatic subtitle recovery
