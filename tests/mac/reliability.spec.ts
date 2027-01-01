@@ -94,3 +94,23 @@ test("app update settings expose the direct release independently of Kotoba Atla
   await expect(page.getByRole("heading", { name: "Kotoba Atlas" })).toBeVisible();
   expect(checks).toBe(1);
 });
+
+test("ABEMA official discovery links and local caption import while provider throttles", async ({ page }) => {
+  let searches=0;
+  await page.route("**/api/desktop/search?*",route=>{searches++;return route.fulfill({json:[]});});
+  await page.route("**/api/desktop/video-info?*",route=>route.fulfill({status:429,json:{error:"Provider cooldown",code:"youtube_rate_limited"}}));
+  await page.route("**/api/desktop/transcribe?*",route=>route.fulfill({json:{status:"unavailable",code:"youtube_rate_limited",retryAt:Date.now()+60000,canRetry:true}}));
+  await page.route("**/api/desktop/transcript-import?*",route=>route.fulfill({json:{status:"ready",source:"human",imported:true,cues:[{start:0,end:3,text:"今日は晴れです。"}]}}));
+  await page.route("https://www.youtube.com/**",route=>route.abort());
+  await page.goto("/");
+  await page.locator("#query").fill("https://abema.tv/now-on-air/abema-news?ref=example");
+  await page.locator("#query").press("Enter");
+  await expect(page.getByRole("heading",{name:"ABEMA Live TV"})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Open selected ABEMA page"})).toHaveAttribute("href","https://abema.tv/now-on-air/abema-news");
+  expect(searches).toBe(0);
+  await page.locator("#query").fill("https://www.youtube.com/watch?v=aaaaaaaaaaa");
+  await page.locator("#query").press("Enter");
+  await expect(page.getByRole("button",{name:"Import subtitles"})).toBeVisible();
+  await page.locator("#subtitleFile").setInputFiles({name:"sample.srt",mimeType:"text/plain",buffer:Buffer.from("1\n00:00:00,000 --> 00:00:03,000\n今日は晴れです。")});
+  await expect(page.locator("#status")).toHaveText("Using your imported subtitles.");
+});

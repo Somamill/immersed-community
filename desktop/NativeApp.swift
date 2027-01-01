@@ -739,6 +739,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             NSWorkspace.shared.open(url)
             return
         }
+        if webView === web, webView.url?.host == "127.0.0.1",
+           navigationAction.targetFrame?.isMainFrame == true, navigationAction.navigationType == .linkActivated,
+           url.scheme == "https", url.host == "abema.tv", url.user == nil, url.password == nil, url.port == nil,
+           url.query == nil, url.fragment == nil,
+           url.path.range(of: #"^/(timetable|now-on-air(/[a-z0-9-]+)?)?$"#, options: .regularExpression) != nil {
+            decisionHandler(.cancel)
+            NSWorkspace.shared.open(url)
+            return
+        }
         if url.host == "accounts.google.com" {
             decisionHandler(.cancel)
             alert("Google sign-in is unavailable in the embedded player", "Google blocks sign-in in embedded web views. Public YouTube browsing, search, and local media remain available. Your browser cookies are not imported.")
