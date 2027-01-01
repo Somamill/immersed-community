@@ -7,6 +7,7 @@ Dates use Asia/Tokyo. Each released update has a matching Git tag and GitHub Rel
 ### Fixed
 
 - Return a clean unavailable response for missing or damaged local media instead of an aborted request or misleading successful metadata read. Keep the library record and playback position available for recovery.
+- Keep the active Discover page cached during slow metadata verification, and drop unstarted checks for evicted pages to bound work during repeated topic changes.
 
 ## [1.1.1] - 2026-12-20
 

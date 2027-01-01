@@ -242,3 +242,121 @@ test('changing local Discover filters shares one provider listing and keeps each
   await manager.search("文化", { exact: true, minimumMinutes: 60 });
   assert.equal(calls, 2);
 });
+
+test("rapid Discover changes discard queued metadata for evicted result sets", async () => {
+  let release, checks = [];
+  const gate = new Promise(resolve => { release = resolve; });
+  const manager = createSearch({
+    concurrency: 1,
+    fastSearch: async query => [
+      { id: query.padStart(11, "a"), title: "対談", duration: 3600 },
+    ],
+    run: async () => { throw Error("unused"); },
+    videoInfo: async id => { checks.push(id); await gate; return { language: "ja" }; },
+  });
+  await manager.search("0", { exact: true });
+  for (let i = 1; i <= 39; i++) await manager.search(String(i), { exact: true });
+  assert.equal(checks.length, 1, "only the first request is running");
+  release();
+  // Resolve every queued microtask, including old requests on the broken path.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(checks.length, 31, "one in-flight request plus 30 retained pages");
+  for (let i = 1; i < 10; i++)
+    assert.ok(!checks.includes(String(i).padStart(11, "a")), "discarded " + i);
+  assert.equal((await manager.search("39", { exact: true })).status, "ready");
+});
+
+test("a visible Discover result remains cached while older pages are evicted", async () => {
+  let listings = 0;
+  const manager = createSearch({
+    fastSearch: async query => { listings++; return [{ id: query.padStart(11, "a"), title: "対談", duration: 3600 }]; },
+    run: async () => { throw Error("unused"); },
+    peek: () => ({ language: "ja" }),
+  });
+  await manager.search("0", { exact: true });
+  for (let i = 1; i <= 30; i++) {
+    await manager.search("0", { exact: true });
+    await manager.search(String(i), { exact: true });
+  }
+  // Both the listing cache and result cache hold 30 entries. A visible
+  // page must not be re-listed just because it was the first page opened.
+  await manager.search("0", { exact: true });
+  assert.equal(listings, 31);
+});
+
+test("slow queued checks do not restart a result page after the TTL", async () => {
+  let now = 0, release, checks = 0, listings = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const manager = createSearch({
+    now: () => now,
+    concurrency: 1,
+    fastSearch: async () => { listings++; return [{ id: "aaaaaaaaaaa", title: "対談", duration: 3600 }]; },
+    run: async () => { throw Error("unused"); },
+    videoInfo: async () => { checks++; await gate; return { language: "ja" }; },
+  });
+  assert.equal((await manager.search("文化")).status, "checking");
+  now += 300001;
+  assert.equal((await manager.search("文化")).status, "checking");
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(listings, 1);
+  assert.equal(checks, 1);
+});
+
+test("portable HTTP Discover bounds stale metadata requests across topic changes", async t => {
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "immersed-search-api-"));
+  const realFetch = global.fetch, oldRoot = process.env.IMMERSED_DATA_ROOT,
+    oldChannel = process.env.IMMERSED_INSTALL_CHANNEL;
+  let release, searches = 0, checks = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  process.env.IMMERSED_DATA_ROOT = root;
+  process.env.IMMERSED_INSTALL_CHANNEL = "portable";
+  // Synthetic provider HTML is injected at the public metadata boundary.
+  // The desktop server, actual route, JSON parsing and queue are unchanged.
+  global.fetch = async input => {
+    const url = new URL(input);
+    assert.equal(url.hostname, "www.youtube.com");
+    if (url.pathname === "/results") {
+      searches++;
+      const id = url.searchParams.get("search_query").padStart(11, "a");
+      const data = { contents: { videoRenderer: {
+        videoId: id, title: { simpleText: "対談" }, lengthText: { simpleText: "60:00" },
+      } } };
+      return new Response("var ytInitialData = " + JSON.stringify(data));
+    }
+    assert.equal(url.pathname, "/watch");
+    checks++;
+    await gate;
+    const data = { videoDetails: { videoId: url.searchParams.get("v"), lengthSeconds: "3600" },
+      microformat: { playerMicroformatRenderer: { defaultAudioLanguage: "ja" } } };
+    return new Response("var ytInitialPlayerResponse = " + JSON.stringify(data));
+  };
+  const { server } = require("../desktop/server.cjs");
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    release();
+    global.fetch = realFetch;
+    if (oldRoot === undefined) delete process.env.IMMERSED_DATA_ROOT;
+    else process.env.IMMERSED_DATA_ROOT = oldRoot;
+    if (oldChannel === undefined) delete process.env.IMMERSED_INSTALL_CHANNEL;
+    else process.env.IMMERSED_INSTALL_CHANNEL = oldChannel;
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const base = "http://127.0.0.1:" + server.address().port;
+  const search = async query => {
+    const response = await realFetch(base + "/api/desktop/search?exact=true&query=" + query);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  for (let i = 0; i < 40; i++) assert.equal((await search(i)).status, "checking");
+  assert.equal(checks, 4, "the actual desktop service has four active checks");
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  const latest = await search(39);
+  assert.equal(latest.status, "ready");
+  assert.equal(latest.items[0].language, "ja");
+  assert.equal(checks, 34);
+  assert.equal(searches, 40);
+});
