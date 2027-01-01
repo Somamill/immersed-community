@@ -37,6 +37,7 @@ function createSearch({ run, videoInfo, peek = () => null, fastSearch, concurren
         })
         .finally(() => {
           job.remaining--;
+          if (!job.remaining) job.time = now();
           active--;
           pump();
         });
@@ -102,7 +103,13 @@ function createSearch({ run, videoInfo, peek = () => null, fastSearch, concurren
     const old = cache.get(key);
     // Successful metadata is stable; a network error should not hide a video
     // behind "language unverified" for the entire normal cache lifetime.
-    if (old && now() - old.time < (old.failed ? 30000 : 300000)) return snapshot(old);
+    if (old && (old.remaining || now() - old.time < (old.failed ? 30000 : 300000))) {
+      // Keep actively viewed pages and their in-flight checks alive. The TTL
+      // starts when verification finishes, not when a slow job was queued.
+      cache.delete(key);
+      cache.set(key, old);
+      return snapshot(old);
+    }
     if (pending.has(key)) return pending.get(key);
     const task = (async () => {
       const pageData = await listing(searchQuery, page);
@@ -120,7 +127,15 @@ function createSearch({ run, videoInfo, peek = () => null, fastSearch, concurren
         remaining: items.filter((x) => !x.checked).length,
       };
       cache.set(key, job);
-      if (cache.size > 30) cache.delete(cache.keys().next().value);
+      if (cache.size > 30) {
+        const oldest = cache.keys().next().value;
+        const evicted = cache.get(oldest);
+        cache.delete(oldest);
+        // Unstarted checks for an unreachable result page must not accumulate.
+        // Already-running checks continue through their normal completion path.
+        for (let i = queue.length - 1; i >= 0; i--)
+          if (queue[i].job === evicted) queue.splice(i, 1);
+      }
       queue.unshift(
         ...items.flatMap((item, index) =>
           item.checked ? [] : [{ job, index }],
