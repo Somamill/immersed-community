@@ -2462,13 +2462,26 @@ function showABEMA(pasted = null) {
   discoveryPaint = null;
   selectDiscoverySection("abema");
   const body = $("discoveryBody");
-  body.replaceChildren(el("h2","ABEMA Live TV"), el("p","Open live Japanese TV in your browser. ABEMA controls playback, region availability, subscriptions and captions. Immersed does not stream or download ABEMA broadcasts.","hint"));
+  const bridge = window.webkit?.messageHandlers?.immersed;
+  body.replaceChildren(el("h2","ABEMA Live TV"), el("p",bridge
+    ? "Try the experimental built-in ABEMA viewer, or open a channel in your browser. ABEMA controls playback, region availability, subscriptions and captions."
+    : "Open live Japanese TV in your browser. ABEMA controls playback, region availability, subscriptions and captions.","hint"));
+  body.append(el("p","Live automatic subtitles are unavailable for ABEMA. For media you have permission to process, use the local speech engine or an authorized subtitle file.","hint"));
   const list = el("ul");
   for (const [label,url] of [...(pasted ? [["Open selected ABEMA page",pasted]] : []), ...ImmersedDiscovery.abemaLinks]) {
     const link = el("a",label,"creditLink"); link.href = url;
-    const row = el("li"); row.append(link); list.append(row);
+    const row = el("li");
+    if (bridge) {
+      const open = button(label + " · Open in Immersed", () => {
+        const safe = ImmersedDiscovery.abemaURL(url);
+        if (safe) bridge.postMessage({action:"openABEMA",url:safe});
+      });
+      row.append(open, document.createTextNode(" "), link);
+      link.textContent = "Open in browser";
+    } else row.append(link);
+    list.append(row);
   }
-  body.append(list);
+  body.append(list, button("Study an authorized local media file", () => { showWatch(); $("openFile").click(); }));
 }
 $("discoverABEMAButton").onclick = () => showABEMA();
 $("discoverTopicsButton").onclick = () => showDiscovery();

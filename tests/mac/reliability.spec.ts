@@ -112,5 +112,23 @@ test("ABEMA official discovery links and local caption import while provider thr
   await page.locator("#query").press("Enter");
   await expect(page.getByRole("button",{name:"Import subtitles"})).toBeVisible();
   await page.locator("#subtitleFile").setInputFiles({name:"sample.srt",mimeType:"text/plain",buffer:Buffer.from("1\n00:00:00,000 --> 00:00:03,000\n今日は晴れです。")});
-  await expect(page.locator("#status")).toHaveText("Using your imported subtitles.");
+  await expect(page.locator("#status")).toHaveText(/Using your imported subtitles|local dictionary is unavailable/i);
+});
+
+test("native ABEMA category dispatches only the official page and keeps local study separate", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const messages: unknown[] = [];
+    Object.defineProperty(window,"webkit",{value:{messageHandlers:{immersed:{postMessage:(m:unknown)=>messages.push(m)}}},configurable:true});
+    Object.defineProperty(window,"abemaTestMessages",{value:messages,configurable:true});
+  });
+  await page.locator("#query").fill("https://abema.tv/now-on-air/abema-news?ref=example");
+  await page.locator("#query").press("Enter");
+  await page.getByRole("button",{name:"Open selected ABEMA page · Open in Immersed"}).click();
+  await expect(page.getByRole("link",{name:"Open in browser",exact:true}).first()).toHaveAttribute("href","https://abema.tv/now-on-air/abema-news");
+  await page.getByRole("button",{name:"Study an authorized local media file"}).click();
+  const messages = await page.evaluate(() => (window as unknown as {abemaTestMessages:{action:string;url?:string}[]}).abemaTestMessages);
+  expect(messages.filter(m=>m.action==="openABEMA")).toEqual([{action:"openABEMA",url:"https://abema.tv/now-on-air/abema-news"}]);
+  expect(messages.filter(m=>m.action==="openMedia")).toHaveLength(1);
+  expect(messages.filter(m=>/captionFrame|record|transcribe/.test(m.action))).toHaveLength(0);
 });

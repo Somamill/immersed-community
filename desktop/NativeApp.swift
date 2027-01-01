@@ -51,6 +51,118 @@ final class BrowserSession: NSObject {
     func renewNetflix() { netflixPrepared = false }
 }
 
+// ABEMA is a separate unmodified browser surface, never a study/media source.
+// Its page cannot access the localhost bridge, caption OCR, or audio engine.
+@MainActor
+final class ABEMAViewer: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+    private var window: NSWindow?
+    private var view: WKWebView?
+    private var status: NSTextField?
+    private var browserURL: URL?
+
+    static func officialURL(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host == "abema.tv" &&
+        url.user == nil && url.password == nil && url.port == nil
+    }
+    static func startURL(_ value: String) -> URL? {
+        guard value.utf8.count <= 2048, let url = URL(string: value), officialURL(url),
+              url.query == nil, url.fragment == nil,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              path.range(of: #"^/(timetable|now-on-air(/[a-z0-9-]+)?)?$"#, options: .regularExpression) != nil else { return nil }
+        return url
+    }
+    func open(_ value: String) {
+        guard let url = Self.startURL(value) else { return }
+        browserURL = url
+        if let window, let view {
+            status?.stringValue = "Experimental viewer · ABEMA controls playback and access."
+            view.load(URLRequest(url: url))
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        // Do not add scripts, content rules, custom user agents or native bridges.
+        config.preferences.isElementFullscreenEnabled = true
+        let browser = WKWebView(frame: .zero, configuration: config)
+        browser.navigationDelegate = self
+        browser.uiDelegate = self
+        browser.allowsBackForwardNavigationGestures = true
+        let headline = NSTextField(labelWithString: "Experimental viewer · ABEMA controls playback and access.")
+        headline.lineBreakMode = .byTruncatingTail
+        let external = NSButton(title: "Open in browser", target: self, action: #selector(openExternal))
+        external.bezelStyle = .rounded
+        let bar = NSStackView(views: [headline, external])
+        bar.orientation = .horizontal; bar.alignment = .centerY; bar.spacing = 12
+        headline.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        external.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let panel = NSView()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        browser.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(bar); panel.addSubview(browser)
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: panel.topAnchor, constant: 8),
+            bar.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 12),
+            bar.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -12),
+            browser.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 8),
+            browser.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            browser.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            browser.bottomAnchor.constraint(equalTo: panel.bottomAnchor)
+        ])
+        let nativeWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        nativeWindow.title = "ABEMA Live TV · immersed. (Experimental)"
+        nativeWindow.isReleasedWhenClosed = false
+        nativeWindow.delegate = self
+        nativeWindow.contentView = panel
+        nativeWindow.minSize = NSSize(width: 540, height: 360)
+        window = nativeWindow; view = browser; status = headline
+        nativeWindow.center(); nativeWindow.makeKeyAndOrderFront(nil)
+        browser.load(URLRequest(url: url))
+    }
+    @objc private func openExternal() {
+        guard let url = browserURL, Self.officialURL(url) else { return }
+        NSWorkspace.shared.open(url)
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if action.targetFrame?.isMainFrame != false {
+            guard Self.officialURL(url), action.targetFrame != nil else {
+                status?.stringValue = "This page requires your normal browser. Use Open in browser."
+                decisionHandler(.cancel); return
+            }
+            var clean = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            clean?.query = nil; clean?.fragment = nil
+            browserURL = clean?.url ?? browserURL
+        } else if !["https", "about", "blob"].contains(url.scheme ?? "") {
+            decisionHandler(.cancel); return
+        }
+        decisionHandler(.allow)
+    }
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        status?.stringValue = "A new window requires your normal browser. Use Open in browser."
+        return nil
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled {
+            status?.stringValue = "ABEMA could not open here. Use Open in browser."
+        }
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        status?.stringValue = "ABEMA could not open here. Use Open in browser."
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        status?.stringValue = "ABEMA viewer stopped. Use Open in browser or reopen a channel."
+    }
+    func windowWillClose(_ notification: Notification) {
+        view?.stopLoading(); view?.navigationDelegate = nil; view?.uiDelegate = nil
+        window?.contentView = nil; window?.delegate = nil
+        view = nil; window = nil; status = nil; browserURL = nil
+    }
+}
+
 @MainActor
 final class NetflixFocusView: NSView {
     var studyHeight: NSLayoutConstraint?
@@ -176,6 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     var gestureY: CGFloat = 0
     var gestureFired = false
     let browserSession = BrowserSession()
+    private let abemaViewer = ABEMAViewer()
     var netflixView: WKWebView?
     var netflixSplit: NSSplitView?
     var netflixFocus: NetflixFocusView?
@@ -476,6 +589,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                   url.scheme == "https", url.host == "accounts.google.com",
                   url.path == "/o/oauth2/v2/auth", url.user == nil, url.password == nil else { return }
             NSWorkspace.shared.open(url)
+        } else if action == "openABEMA" {
+            guard let caller = message.frameInfo.request.url,
+                  caller.scheme == "http", caller.port == Int(servicePort),
+                  let value = object["url"] as? String else { return }
+            abemaViewer.open(value)
         } else if action == "openNetflix" {
             openNetflix(object["url"] as? String)
         } else if action == "closeNetflix" {
