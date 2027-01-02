@@ -498,41 +498,65 @@ function createMedia({ root, run, recognize }) {
       return res.end();
     }
     const file = path.join(folder, item.file),
-      size = fs.statSync(file).size,
       type = TYPES[path.extname(file)] || "application/octet-stream";
-    const range = req.headers.range;
-    let start = 0,
-      end = size - 1,
-      status = 200;
-    if (range) {
-      const m = /^bytes=(\d*)-(\d*)$/.exec(range);
-      if (!m || (!m[1] && !m[2])) {
-        res.writeHead(416, { "Content-Range": `bytes */${size}` });
-        return res.end();
-      }
-      if (m[1]) {
-        start = Number(m[1]);
-        if (m[2]) end = Math.min(Number(m[2]), end);
-      } else start = Math.max(0, size - Number(m[2]));
-      if (!Number.isSafeInteger(start) || start >= size || end < start) {
-        res.writeHead(416, { "Content-Range": `bytes */${size}` });
-        return res.end();
-      }
-      status = 206;
+    // The manifest can survive a removed, truncated or replaced local file.
+    // Check the owned file and open one descriptor before sending media headers.
+    // Do not expose platform-specific filesystem errors or discard the record.
+    let fd, size;
+    try {
+      const before = fs.lstatSync(file);
+      if (!before.isFile() || before.size <= 0) throw Error("Unavailable media");
+      fd = fs.openSync(file, fs.constants.O_RDONLY |
+        (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+      const opened = fs.fstatSync(fd);
+      if (!opened.isFile() || opened.size <= 0 ||
+          before.dev !== opened.dev || before.ino !== opened.ino)
+        throw Error("Unavailable media");
+      size = opened.size;
+    } catch {
+      if (fd !== undefined) fs.closeSync(fd);
+      res.writeHead(410, { "Cache-Control": "no-store", "Content-Length": "0" });
+      return res.end();
     }
-    res.writeHead(status, {
-      "Content-Type": type,
-      "Accept-Ranges": "bytes",
-      "Content-Length": end - start + 1,
-      ...(status === 206
-        ? { "Content-Range": `bytes ${start}-${end}/${size}` }
-        : {}),
-    });
-    if (req.method === "HEAD") return res.end();
-    const stream = fs.createReadStream(file, { start, end });
-    res.on("close", () => stream.destroy());
-    stream.on("error", () => res.destroy());
-    stream.pipe(res);
+    try {
+      const range = req.headers.range;
+      let start = 0,
+        end = size - 1,
+        status = 200;
+      if (range) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+        if (!m || (!m[1] && !m[2])) {
+          res.writeHead(416, { "Content-Range": `bytes */${size}` });
+          return res.end();
+        }
+        if (m[1]) {
+          start = Number(m[1]);
+          if (m[2]) end = Math.min(Number(m[2]), end);
+        } else start = Math.max(0, size - Number(m[2]));
+        if (!Number.isSafeInteger(start) || start >= size || end < start) {
+          res.writeHead(416, { "Content-Range": `bytes */${size}` });
+          return res.end();
+        }
+        status = 206;
+      }
+      res.writeHead(status, {
+        "Content-Type": type,
+        "Accept-Ranges": "bytes",
+        "Content-Length": end - start + 1,
+        ...(status === 206
+          ? { "Content-Range": `bytes ${start}-${end}/${size}` }
+          : {}),
+      });
+      if (req.method === "HEAD") return res.end();
+      const stream = fs.createReadStream(file, { fd, start, end, autoClose: true });
+      fd = undefined; // The stream now owns the exact validated descriptor.
+      res.on("close", () => stream.destroy());
+      stream.on("error", () => res.destroy());
+      stream.pipe(res);
+    } finally {
+      // HEAD and 416 responses, or a synchronous build error, own no stream.
+      if (fd !== undefined) fs.closeSync(fd);
+    }
   }
   return {
     seed,

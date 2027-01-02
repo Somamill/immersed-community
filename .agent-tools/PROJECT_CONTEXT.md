@@ -12,7 +12,7 @@ The public landing page is `README.md`. Its Mac gallery uses scoped captures of 
 
 The Windows and Linux x64 preview archives use the same desktop Node service and renderer in the isolated Chromium window under `desktop/portable/`. They use system media tools and CPU speech recognition. Provider and MLX features specific to macOS remain in the native build. See `docs/WINDOWS-LINUX.md`.
 
-Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The renderer offers Find in subtitles on the current available transcript. A short server-side listing cache lets Discover reuse the same provider query while keeping local filters and language checks separate.
+Shared playback indexes timed cues in `desktop/subtitle-playback.js`. The renderer offers Find in subtitles on the current available transcript. Its normalized index narrows a prefix extension to the previous matching cue set; different/shorter queries and cue changes rebuild or rescan. Screen-caption text corrections invalidate the search revision and refresh the open panel; selection still uses the corrected cue timestamp and keyboard focus is preserved when its result remains. A short server-side listing cache lets Discover reuse the same provider query while keeping local filters and language checks separate.
 
 ## Home and Library navigation
 
@@ -29,3 +29,5 @@ Long automatic YouTube cues can stay on screen briefly after their source end fo
 On macOS, YouTube study fullscreen uses AppKit so keyboard commands and double-clicks on the picture can enter or exit fullscreen from inside the embed. The outlined Immersed subtitles are centered directly below the full-width player. The study area expands upward for lookup and leaves YouTube’s playback controls unobstructed. Immersed’s keyboard shortcuts remain available in fullscreen. The YouTube frame bridge suppresses the CC layer only during study fullscreen. Verified on-screen captions can repair a shorter ASR cue when the longer creator caption contains matching text on both sides of the error.
 
 Words search opens the selected dictionary entry directly, including for homographs. Dictionary activation clears pending lexical requests and refreshes the current caption and lookup.
+
+Cue selection retains the existing start/prefix-end index for ordinary playback. If a bounded 16-cue backward scan cannot resolve a long overlap, lazily build a maximum-end interval tree and search only matching ranges. A visible-only Netflix line can be extended or closed without adding a cue: use updateCueEnd to invalidate the timeline in the same operation. Tests cover long nested overlays, same-length end changes and equal-start seeks; compare the scoped cloud Node measurements in docs/MACOS-RELIABILITY.md.

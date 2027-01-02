@@ -123,6 +123,14 @@ if (!read("immersed.kanjiDefault", false)) {
 }
 const screenCaptions = read("immersed.screenCaptions", {});
 const screenFrames = new Map();
+let subtitleSearchRevision = 0;
+function subtitleTextChanged() {
+  // The screen-caption bridge may replace or correct a cue in the same array.
+  // Refresh only a live search panel; closed panels retain no transcript index.
+  subtitleSearchRevision++;
+  const input = $("panelBody").querySelector("[data-subtitle-search]");
+  if ($("panel").open && input) input.dispatchEvent(new Event("input"));
+}
 let transcriptKind = "generated", lastScreenScan = 0;
 function screenCaptionKey(cue) { return [source?.id, extras.speechQuality, cue.start.toFixed(2), cue.end.toFixed(2)].join(":"); }
 function restoredScreenCaption(cue) {
@@ -175,7 +183,7 @@ window.immersedVideoText = async (key, lines, attempt, busy = false, confidence 
     try { localStorage.setItem("immersed.screenCaptions", JSON.stringify(screenCaptions)); } catch {}
     cues[index] = { ...cues[index], screenText: frame.text, asrText: frame.original, screenVerified: true };
     if (selected) deferredScreenCorrections.add(cues[index]);
-    else { cues[index].text = frame.text; cueIndex = -1; void renderCue(); }
+    else { cues[index].text = frame.text; subtitleTextChanged(); cueIndex = -1; void renderCue(); }
   } catch { /* Keep acoustic subtitles when the frame cannot be matched. */ }
   finally { if (attempt == null || attempt === frame.sequence) { frame.responses = (frame.responses || 0) + 1; if (frame.responses >= (frame.expectedResponses || 2) || frame.complete) { frame.pending = false; if (frame.attempts >= 3) frame.complete = true; } } }
 };
@@ -489,7 +497,7 @@ window.immersedNetflixEvent = data => {
     if (netflix.fullTrack) { void renderCue(); return; }
     // If the player exposes only its current line, retain encountered blocks for
     // backward navigation. Never invent future words or transcribe its audio.
-    if (netflix.liveCue) netflix.liveCue.end = Math.max(netflix.liveCue.start + .05, at);
+    if (netflix.liveCue) ImmersedSubtitlePlayback.updateCueEnd(cues, netflix.liveCue, Math.max(netflix.liveCue.start + .05, at));
     netflix.liveCue = null;
     if (text) {
       let cue = cues.find(c => c.text === text && c.start <= at && at < c.end);
@@ -1292,11 +1300,14 @@ function closeLookup(resume = true) {
     play();
   }
   resumeAfterLookup = false;
-  for (const cue of deferredScreenCorrections) {
-    cue.text = cue.screenText;
-    if (cue === cues[cueIndex]) cueIndex = -1;
+  if (deferredScreenCorrections.size) {
+    for (const cue of deferredScreenCorrections) {
+      cue.text = cue.screenText;
+      if (cue === cues[cueIndex]) cueIndex = -1;
+    }
+    deferredScreenCorrections.clear();
+    subtitleTextChanged();
   }
-  deferredScreenCorrections.clear();
   if (readingJoinsDeferred && !netflix && transcriptKind !== "human") applyReadingJoins();
   readingJoinsDeferred = false;
   if (lookupHighlightsChanged) cueIndex = -1;
@@ -1628,35 +1639,56 @@ function findInSubtitles() {
   input.maxLength = 120;
   input.placeholder = "Search available subtitles";
   input.setAttribute("aria-label", "Search available subtitles");
+  input.dataset.subtitleSearch = "true";
   const status = el("p", "", "hint");
   status.setAttribute("role", "status");
   const results = el("div", null, "subtitleSearchResults");
   body.append(input, status, results);
   const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
-  let timeline, entries;
+  let timeline, entries, revision = -1, previousQuery = "", previousMatches = [];
+  const resultCue = new WeakMap();
   input.oninput = () => {
     const query = normalize(input.value);
+    const focusedCue = resultCue.get(document.activeElement);
     results.replaceChildren();
     status.textContent = "";
-    if (!query) return;
-    if (timeline !== cues || timeline.length !== entries.length) {
-      timeline = cues;
-      entries = cues.map(cue => ({ cue, text: normalize(cue.text) }));
+    if (!query) {
+      previousQuery = ""; previousMatches = [];
+      if (focusedCue) input.focus({preventScroll:true});
+      return;
     }
-    let count = 0;
-    for (const { cue, text } of entries) {
+    if (timeline !== cues || timeline.length !== entries.length || revision !== subtitleSearchRevision) {
+      timeline = cues;
+      revision = subtitleSearchRevision;
+      entries = cues.map(cue => ({ cue, text: normalize(cue.text) }));
+      previousQuery = ""; previousMatches = [];
+    }
+    // A longer normalized query can only match a subset of the preceding
+    // results. Backspace, replaced text and cue updates restart the full scan.
+    const candidates = previousQuery && query.startsWith(previousQuery) ? previousMatches : entries;
+    const matches = [];
+    let restoredFocus;
+    for (const entry of candidates) {
+      const { cue, text } = entry;
       if (!text.includes(query) || !Number.isFinite(cue.start) || !(cue.end > cue.start)) continue;
-      if (++count > 50) continue;
+      matches.push(entry);
+      if (matches.length > 50) continue;
       const match = button("", () => {
         if (source?.type !== current.type || source.id !== current.id) return;
         const index = cues.indexOf(cue);
         closePanel();
         seekTo(cue.start + Math.min(.015, (cue.end - cue.start) / 2), index >= 0 ? index : undefined);
       });
+      resultCue.set(match, cue);
+      if (cue === focusedCue) restoredFocus = match;
       match.append(el("span", formatDuration(cue.start), "hint"), el("span", cue.text));
       results.append(match);
     }
+    previousQuery = query;
+    previousMatches = matches;
+    const count = matches.length;
     status.textContent = count > 50 ? `Showing 50 of ${count} matches` : count === 0 ? "No matching subtitles" : count === 1 ? "1 match" : `${count} matches`;
+    if (focusedCue) (restoredFocus || input).focus({preventScroll:true});
   };
   input.onkeydown = event => {
     if (event.key === "Enter" && !event.isComposing && results.firstElementChild) {
