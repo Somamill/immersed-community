@@ -12,10 +12,19 @@ const {chromium}=require('playwright-core');
  execFileSync('ffmpeg',['-nostdin','-v','error','-y','-f','lavfi','-i','color=blue:s=320x180:r=10:d=5','-i',subtitleFile,'-map','0:v:0','-map','1:s:0','-c:v','libvpx-vp9','-deadline','realtime','-cpu-used','6','-threads','2','-c:s','webvtt','-metadata:s:s:0','language=jpn',videoFile]);
  fs.mkdirSync(cache,{recursive:true});fs.writeFileSync(path.join(cache,'youtube-cooldown.json'),JSON.stringify({code:'youtube_rate_limited',attempts:1,retryAt:Date.now()+600000}));
  const server=spawn(binary,['-e',`const s=require('./desktop/server.cjs').server;s.listen(0,'127.0.0.1',()=>console.log('PORT:'+s.address().port));`],{cwd:runtime,env:{...process.env,ELECTRON_RUN_AS_NODE:'1',IMMERSED_INSTALL_CHANNEL:'portable',IMMERSED_APP_HOME:'',IMMERSED_DATA_ROOT:home,IMMERSED_BASE_PYTHON:'python3'},stdio:['ignore','pipe','inherit']});
- let output='';server.stdout.on('data',d=>output+=d);let browser;
+ let output='', spawnError;
+ server.stdout.on('data',d=>output+=d);
+ server.on('error',error=>{spawnError=error;});
+ let browser;
  try{
-   for(let i=0;i<300&&!/PORT:(\d+)/.test(output);i++)await new Promise(r=>setTimeout(r,25));
-   const port=/PORT:(\d+)/.exec(output)?.[1];assert.ok(port,'bundled Electron runtime service started');
+   const deadline=Date.now()+45000;
+   while (!/PORT:(\d+)/.test(output) && Date.now()<deadline) {
+     if (spawnError) throw spawnError;
+     if (server.exitCode!==null || server.signalCode!==null)
+       throw Error('Bundled Electron service exited before startup: '+(server.exitCode??server.signalCode));
+     await new Promise(r=>setTimeout(r,50));
+   }
+   const port=/PORT:(\d+)/.exec(output)?.[1];assert.ok(port,'bundled Electron runtime service did not start within 45 seconds');
    const base='http://127.0.0.1:'+port;
    const req=async(route,params={},method='GET',body)=>{ const r=await fetch(base+'/api/desktop/'+route+'?'+new URLSearchParams(params),{method,body,headers:{'X-Immersed-Request':'1'}}); return {status:r.status,data:await r.json()}; };
    let html=await (await fetch(base)).text();assert.match(html,/data-portable="true"/);
@@ -52,5 +61,5 @@ const {chromium}=require('playwright-core');
    assert.match(await page.locator('#abemaStatus').textContent(), /available in Immersed for macOS/);
    assert.equal(search.length,0);assert.equal(external.filter(v=>v.includes('abema.tv')).length,0);
    console.log('PASS actual packaged renderer in existing Chromium: library, media playback, keyboard / and Enter seek, ABEMA Mac availability, no provider traffic');
- }finally{await browser?.close();server.kill(); if(server.exitCode===null)await new Promise(r=>server.once('exit',r));fs.rmSync(home,{recursive:true,force:true});}
+ }finally{await browser?.close();server.kill(); if(server.pid && server.exitCode===null && server.signalCode===null)await new Promise(r=>server.once('close',r));fs.rmSync(home,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});
