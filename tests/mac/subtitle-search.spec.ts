@@ -64,3 +64,26 @@ test("verified text correction refreshes the open subtitle search and seeks the 
   await page.locator(".subtitleSearchResults button").click();
   expect(await page.evaluate(() => (window as any).__searchClock)).toBeCloseTo(1.015, 3);
 });
+
+test("an acoustic caption replacement refreshes the open subtitle search", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => window.eval(`
+    source = { type: "youtube", id: "synthetic-review" };
+    youtube = { getCurrentTime: () => 2, getPlayerState: () => 2, pauseVideo() {} };
+    cues = [{ start: 1, end: 3, text: "文政できなかった。" }];
+    transcriptKind = "youtube-asr";
+    void renderCue();
+  `));
+  await page.getByRole("button", { name: "Find in subtitles", exact: true }).click();
+  const field = page.getByRole("searchbox", { name: "Search available subtitles" });
+  const status = page.locator("#panelBody [role=status]");
+  await field.fill("分析");
+  await expect(status).toHaveText("No matching subtitles");
+  await page.evaluate(() => window.eval(`
+    transcriptWatch = { original: true, checked: new Set([0]),
+      pendingPatch: { start: 1, end: 3, cues: [{ start: 1, end: 3, text: "分析できなかった。" }] } };
+    reviewPlayback(2);
+  `));
+  await expect(status).toHaveText("1 match");
+  await expect(page.locator(".subtitleSearchResults button")).toContainText("分析できなかった。");
+});

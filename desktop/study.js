@@ -125,7 +125,7 @@ const screenCaptions = read("immersed.screenCaptions", {});
 const screenFrames = new Map();
 let subtitleSearchRevision = 0;
 function subtitleTextChanged() {
-  // The screen-caption bridge may replace or correct a cue in the same array.
+  // Caption corrections can change the text or replace the underlying cues.
   // Refresh only a live search panel; closed panels retain no transcript index.
   subtitleSearchRevision++;
   const input = $("panelBody").querySelector("[data-subtitle-search]");
@@ -952,6 +952,7 @@ function reviewPlayback(time) {
       const before = cues.filter(c => c.end <= patch.start);
       const after = cues.filter(c => c.start >= patch.end);
       cues = before.concat(patch.cues, after);
+      subtitleTextChanged();
       cueIndex = -1;
       void renderCue(time);
     }
