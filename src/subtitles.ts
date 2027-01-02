@@ -12,11 +12,13 @@ export function parseSubtitles(source: string): Cue[] {
   if (source.length > 10_000_000)
     throw new Error("Choose a subtitle file smaller than 10 MB.");
   const result: Cue[] = [];
-  for (const block of source
-    .replace(/^\uFEFF/, "")
-    .replace(/\r\n?/g, "\n")
-    .split(/\n\s*\n/)) {
-    const lines = block.trim().split("\n");
+  const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const vtt = /^WEBVTT(?:[ \t]|\n|$)/.test(normalized);
+  const blocks = normalized.split(/\n\s*\n/);
+  for (let index = 0; index < blocks.length; index++) {
+    const lines = blocks[index].trim().split("\n");
+    if (vtt && (index === 0 || /^NOTE(?:[ \t]|$)/.test(lines[0]) ||
+        (result.length === 0 && /^(STYLE|REGION)$/.test(lines[0])))) continue;
     const timing = lines.findIndex((line) => line.includes("-->"));
     if (timing < 0) continue;
     const match = /^(\S+)\s+-->\s+(\S+)/.exec(lines[timing]);

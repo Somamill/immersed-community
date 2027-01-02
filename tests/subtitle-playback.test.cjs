@@ -64,3 +64,12 @@ test('fast-fading long YouTube automatic captions get bounded extra reading time
   assert.equal(readableIndex([{...cues[0],hardEnd:true}], 242, 1, 'youtube-asr'), -1);
   assert.equal(readableIndex(cues.slice(0,1), 245.01, 1, 'youtube-asr'), -1);
 });
+
+
+test('VTT metadata cannot become a caption, while SRT dialogue and cue IDs stay valid',()=>{
+  const {parseSubtitles}=require('../src/subtitles.ts');
+  const vtt='\uFEFFWEBVTT\r\n\r\nNOTE sample\r\n00:00.000 --> 00:00.500\r\nnot a caption\r\n\r\nSTYLE\r\n00:00.000 --> 00:00.500\r\nmetadata\r\n\r\ncue-id\r\n00:01.000 --> 00:02.000\r\n今日の文\r\n\r\nNOTE late\r\n00:03.000 --> 00:04.000\r\nignore';
+  assert.deepEqual(parseSubtitles(vtt),[{start:1,end:2,text:'今日の文'}]);
+  assert.equal(parseSubtitles('1\n00:00:01,000 --> 00:00:02,000\nNOTE is actual dialogue')[0].text,'NOTE is actual dialogue');
+  assert.equal(parseSubtitles('WEBVTT\n\n00:01.000 --> 00:02.000\n前\n\nSTYLE\n00:03.000 --> 00:04.000\n後').length,2);
+});
