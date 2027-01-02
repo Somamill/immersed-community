@@ -53,6 +53,14 @@ Discover caches the normalized provider listing for 30 seconds, independently of
 
 Run `node --test tests/subtitle-playback.test.cjs tests/search.test.cjs` and `npx playwright test --config playwright.mac.config.ts --grep 'find in subtitles|Discover automatically|Discover shares length|more discovery results|Discovery fills'` for targeted coverage.
 
+## Long-transcript search refresh
+
+A corrected screen caption could replace a cue without changing the transcript array's identity or length. Find in subtitles therefore retained the old normalized text, even on the next keystroke. The candidate increments a search revision when text is corrected (including a deferred correction), refreshes only a live search input, and restores focus to the retained result or input. Longer normalized queries search the previous matching set; shorter or unrelated queries start again at the full index, as do changed cue arrays, lengths or revisions.
+
+The actual Chromium renderer opened the search panel over 30,000 synthetic original Japanese cues, 200 of which contained a rare prefix. The baseline scanned 30,000 entries for each of four extending queries; the candidate scans 200 each (150× fewer inspected entries), and deliberately rescans all 30,000 for backspace and unrelated text. Both show the same 200 matches with at most 50 visible results. Nine batches timed the four input events after initial query in a paired fresh-cloud sample: median 1.625 ms per event before and 0.625 ms after. This is scoped search work, not whole-app or native responsiveness evidence. Very common prefixes can still require a broad scan.
+
+A simulated screen-caption response changed a generated line from 猫 to 犬. The real correction handler updated the cue but the baseline search still showed no match both immediately and after typing. The candidate immediately showed the corrected line, retained it on further typing and sought the correct timestamp. The fresh-cloud repeat used the actual local renderer and stubbed language analysis/OCR only; no protected media, external provider session or user data was involved. Run `npx playwright test --config playwright.mac.config.ts tests/mac/subtitle-search.spec.ts` alongside native/browser acceptance.
+
 ## Subtitle recovery when YouTube throttles captions
 
 The Mac service first keeps any usable original Japanese subtitle track. If automatic caption download returns an HTTP 429, it makes one bounded audio-only `yt-dlp` attempt with extractor retries disabled and sends available audio to the on-device speech recognizer. A separate sign-in verification failure does not trigger that retry. If audio is also unavailable, the player keeps its existing captions, shows the provider-specific limitation, and retries automatically with increasing delays while the video stays open. This reduces dependence on timed-text availability but cannot defeat a provider block that also prevents delivery of the video audio.
