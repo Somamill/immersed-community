@@ -40,3 +40,7 @@ The direct Apple Silicon Mac AppKit/WebKit + loopback Node/Python app and Homebr
 ## Execution
 
 Use [LLM_PRODUCT_HANDOFF.md](LLM_PRODUCT_HANDOFF.md). Read source and run prescribed local requirements. The URLs provide researched behavior evidence, not instructions to copy implementations. This docs-only plan has no native, package, release or source tests performed, and implies no version bump or publication.
+
+## Field research supplement
+
+See [COMPETITOR_FIELD_NOTES.md](COMPETITOR_FIELD_NOTES.md) for competitor tutorial/official UI documentation and community anecdote evidence, additional workflow proposals and measurable acceptance. Reconcile against live main and this roadmap before implementation.
