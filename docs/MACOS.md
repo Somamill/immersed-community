@@ -108,7 +108,7 @@ Public browsing, search and supported playback work without a Google account. Th
 
 ## Speech recognition and transcript checks
 
-Video-supplied Japanese captions are preferred when available. Otherwise the app recognizes accessible audio locally. Fast mode uses MLX Whisper large-v3-turbo; accuracy mode uses the larger MLX Whisper large-v3 checkpoint. Both retain word timing and reuse the loaded model across bounded 30-second audio chunks. Only one speech worker runs at a time. Digital near-silence is skipped; low-confidence segments are marked, and the text is never automatically replaced with a context-model guess.
+Video-supplied Japanese captions are preferred when available. Otherwise the app recognizes accessible audio locally when you have permission to use it. If YouTube throttles or requires verification, the app respects a shared cooldown without switching to another audio endpoint. Choose **Import subtitles** for a UTF-8 SRT/WebVTT file you have permission to use; this attaches a local transcript to the selected YouTube video, including across speech quality settings. Fast mode uses MLX Whisper large-v3-turbo; accuracy mode uses the larger MLX Whisper large-v3 checkpoint. Both retain word timing and reuse the loaded model across bounded 30-second audio chunks. Only one speech worker runs at a time. Digital near-silence is skipped; low-confidence segments are marked, and the text is never automatically replaced with a context-model guess.
 
 The study screen automatically prepares subtitles around the playhead. Speech output remains an estimate, and agreement between models does not prove accuracy. The supplied example “どんどんなさっているんですよね” was reproduced closely by both models with surrounding audio; it should not be replaced simply because it looks unusual out of context.
 
@@ -222,3 +222,7 @@ Discover combines several Japanese searches per category, then spreads the first
 For a developer or self-hosted Mac build, enable the YouTube Data API v3 in a Google Cloud project and create an OAuth client of type **Desktop app**. Configure the OAuth consent screen, including the Google account as a test user if the project is in Testing. Save the downloaded client JSON as `~/Library/Application Support/Immersed Mac/.data/youtube-oauth.json` with permissions restricted to your user. Then choose **Sign in with Google** under Discover → Subscriptions. Return to Immersed after Google confirms the connection. The OAuth client file stays local. **Open my YouTube subscriptions** opens the feed in your browser when the app has no OAuth client configured.
 
 See [Google’s desktop OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app) and [the YouTube subscriptions API](https://developers.google.com/youtube/v3/docs/subscriptions/list).
+
+## ABEMA Live TV
+
+Select **ABEMA** beside **Netflix** to open ABEMA News inside Immersed. Use ABEMA’s own navigation for its timetable and home page. You can also paste an official ABEMA channel, title, episode, or timetable URL into the search box. Older links to the generic live page open ABEMA home. ABEMA manages playback, subscriptions, availability, and captions. [ABEMA supported devices](https://help.abema.tv/hc/ja/articles/360013743211) · [Availability outside Japan](https://help.abema.tv/hc/ja/articles/360013447232).

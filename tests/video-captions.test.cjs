@@ -1,12 +1,12 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process');
-test('balanced captions migrate to blocks while accurate uses local speech and creator tracks remain authoritative',{timeout:25000},async t=>{
+test('balanced captions migrate to blocks while a caption-only 429 still allows local speech and creator tracks remain authoritative',{timeout:25000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'immersed-captions-')),bin=path.join(dir,'bin'),log=path.join(dir,'speech');fs.mkdirSync(bin);
  const cache=path.join(dir,'.data/mac-transcripts-v2');fs.mkdirSync(cache,{recursive:true});
  const legacy={source:'youtube-asr',cues:[{start:1,end:1.2,text:'日',hardEnd:true,sentenceStart:1},{start:1.2,end:3,text:'日本語です',sentenceStart:1}]};
  fs.writeFileSync(path.join(cache,'aaaaaaaaaaa-balanced.json'),JSON.stringify(legacy));fs.writeFileSync(path.join(cache,'aaaaaaaaaaa-accurate.json'),JSON.stringify(legacy));
  const script=(name,body)=>{const file=path.join(bin,name);fs.writeFileSync(file,'#!/usr/bin/env node\n'+body);fs.chmodSync(file,0o755);return file;};
- script('yt-dlp',`const fs=require('fs'),a=process.argv.slice(2),out=a[a.indexOf('-o')+1],creator=a.at(-1).includes('bbbbbbbbbbb');if(a.includes('--skip-download')){fs.writeFileSync(out.replace('%(ext)s','info.json'),JSON.stringify({original_language:'ja',title:'詩人・山田太郎',channel:'読書倶楽部',subtitles:creator?{'ja-orig':[]}: {}}));fs.writeFileSync(out.replace('%(ext)s','ja-orig.json3'),JSON.stringify({events:[{tStartMs:1000,dDurationMs:2000,segs:[{utf8:'日本'},{utf8:'語です',tOffsetMs:200}]}]}));}else fs.writeFileSync(out.replace('%(ext)s','webm'),'audio');`);
+ script('yt-dlp',`const fs=require('fs'),a=process.argv.slice(2),out=a[a.indexOf('-o')+1],creator=a.at(-1).includes('bbbbbbbbbbb');if(a.includes('--skip-download')){fs.writeFileSync(out.replace('%(ext)s','info.json'),JSON.stringify({original_language:'ja',title:'詩人・山田太郎',channel:'読書倶楽部',subtitles:creator?{'ja-orig':[]}: {}}));fs.writeFileSync(out.replace('%(ext)s','ja-orig.json3'),JSON.stringify({events:[{tStartMs:1000,dDurationMs:2000,segs:[{utf8:'日本'},{utf8:'語です',tOffsetMs:200}]}]}));if(!creator)console.error("ERROR: Unable to download video subtitles: HTTP Error 429");}else {if(a[a.indexOf('--retries')+1]!=='0'||a[a.indexOf('--extractor-retries')+1]!=='0')process.exit(2);fs.writeFileSync(out.replace('%(ext)s','webm'),'audio');}`);
  script('ffprobe',`console.log('4');`);
  const python=script('python',`const fs=require('fs');require('readline').createInterface({input:process.stdin}).on('line',line=>{const d=JSON.parse(line);fs.appendFileSync(process.env.CAPTION_LOG,line+'\\n');console.log(JSON.stringify({id:d.id,status:'ready',cues:[{start:0,end:4,text:'音声からの字幕'}]}));});`);
  const child=spawn(process.execPath,['-e',`const s=require('./desktop/server.cjs').server;s.listen(0,'127.0.0.1',()=>console.log('PORT:'+s.address().port));`],{cwd:path.join(__dirname,'..'),env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,IMMERSED_DATA_ROOT:dir,IMMERSED_PYTHON:python,CAPTION_LOG:log},stdio:['ignore','pipe','pipe']});
@@ -25,144 +25,66 @@ test('balanced captions migrate to blocks while accurate uses local speech and c
  await request('bbbbbbbbbbb','accurate','POST');const creator=await until(async()=>{const d=await request('bbbbbbbbbbb','accurate');return d.status==='ready'&&d;});assert.equal(creator.source,'human');assert.equal(creator.cues.length,1);assert.equal(fs.readFileSync(log,'utf8').trim().split('\n').length,1);
 });
 
-test('YouTube rate limits try one local speech fallback while verification stops and usable captions remain', { timeout: 15000 }, async t => {
- const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'immersed-youtube-access-'));
- const log = path.join(dir, 'calls');
- const tool = path.join(dir, 'yt-dlp');
- const library = path.join(dir, '.data/mac-library');
- fs.mkdirSync(library, { recursive: true });
- fs.writeFileSync(path.join(library, 'saved.mp4'), 'fixture');
- fs.writeFileSync(path.join(library, 'library.json'), JSON.stringify([
-   { id: 'local', file: 'saved.mp4', videoId: 'eeeeeeeeeee', duration: 60, progress: { position: 11 } },
- ]));
- fs.writeFileSync(tool, `#!/usr/bin/env node
- const fs = require('node:fs');
- const args = process.argv.slice(2);
- const id = args.at(-1).split('=').at(-1);
- const captions = args.includes('--write-subs');
- fs.appendFileSync(process.env.CALLS, JSON.stringify({ id, captions }) + '\\n');
- if (id === 'ddddddddddd') {
-   const output = args[args.indexOf('-o') + 1];
-   if (captions) {
-     console.error("ERROR: Unable to download video subtitles for 'ja': HTTP Error 429: Too Many Requests");
-     fs.writeFileSync(output.replace('%(ext)s', 'info.json'), JSON.stringify({
-       formats: [{ acodec: 'opus' }], subtitles: { ja: [] },
-     }));
-     fs.writeFileSync(output.replace('%(ext)s', 'ja.json3'), '{');
-   } else {
-     if (!args.includes('--extractor-retries') || args[args.indexOf('--extractor-retries') + 1] !== '0') process.exit(2);
-     fs.writeFileSync(output.replace('%(ext)s', 'webm'), 'audio');
-   }
-   process.exit(0);
- }
- if (id === 'aaaaaaaaaaa' && captions) console.error("ERROR: Unable to download video subtitles for 'ja': HTTP Error 429: Too Many Requests");
- if (id === 'aaaaaaaaaaa' && !captions) console.error('WARNING: HTTP Error 429: Too Many Requests');
- if (id === 'bbbbbbbbbbb') {
-   console.error("ERROR: [youtube] ug2v_FjRUUk: Sign in to confirm you’re not a bot. See https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp for how to manually pass cookies. Also see https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies for tips on effectively exporting YouTube cookies");
- }
- if (id === 'ccccccccccc' && captions) {
-   const output = args[args.indexOf('-o') + 1];
-   fs.writeFileSync(output.replace('%(ext)s', 'info.json'), JSON.stringify({ subtitles: { ja: [] } }));
-   fs.writeFileSync(output.replace('%(ext)s', 'ja.json3'), JSON.stringify({ events: [{tStartMs: 0, dDurationMs: 1500, segs: [{utf8: '日本語です'}]}] }));
- }
- process.exitCode = captions && id !== 'bbbbbbbbbbb' ? 0 : 1;
- `, {mode: 0o755});
- const ffprobe = path.join(dir, 'ffprobe');
- fs.writeFileSync(ffprobe, '#!/usr/bin/env node\nconsole.log("4");', {mode: 0o755});
- const python = path.join(dir, 'python');
- fs.writeFileSync(python, `#!/usr/bin/env node
- require('node:readline').createInterface({input:process.stdin}).on('line', line => {
-   const { id } = JSON.parse(line);
-   console.log(JSON.stringify({id, status:'ready', cues:[{start:0,end:4,text:'音声からの字幕'}]}));
- });
- `, {mode: 0o755});
- const child = spawn(process.execPath, ['-e', `
-   const { server } = require('./desktop/server.cjs');
-   server.listen(0, '127.0.0.1', () => console.log('PORT:' + server.address().port));
- `], {
-   cwd: path.join(__dirname, '..'),
-   env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH,
-     IMMERSED_APP_HOME: '', IMMERSED_DATA_ROOT: dir, IMMERSED_PYTHON: python, CALLS: log },
-   stdio: ['ignore', 'pipe', 'inherit'],
- });
- t.after(async () => {
-   if (child.exitCode === null && child.signalCode === null) {
-     child.kill();
-     await new Promise(resolve => child.once('exit', resolve));
-   }
-   fs.rmSync(dir, { recursive: true, force: true });
- });
- // Use the child service's listening port without a fixed port or real provider call.
- let stdout = '';
- child.stdout.on('data', data => { stdout += data; });
- const until = async check => {
-   for (let attempt = 0; attempt < 200; attempt++) {
-     const result = await check();
-     if (result) return result;
-     await new Promise(resolve => setTimeout(resolve, 25));
-   }
-   assert.fail('Timed out waiting for the fixture service');
- };
- const port = await until(() => /PORT:(\d+)/.exec(stdout)?.[1]);
- const base = 'http://127.0.0.1:' + port + '/api/desktop/';
- const request = (route, id, method = 'GET') => fetch(base + route + '?videoId=' + id, {
-   method, headers: { 'X-Immersed-Request': '1' },
- });
- for (const [id, code] of [['aaaaaaaaaaa', 'youtube_rate_limited'], ['bbbbbbbbbbb', 'youtube_verification_required']]) {
-   await request('transcribe', id, 'POST');
-   const denied = await until(async () => {
-     const value = await (await request('transcribe', id)).json();
-     return value.status === 'unavailable' && value;
-   });
-   assert.equal(denied.code, code);
-   assert.match(denied.message, /^YouTube .*open a local media file\.$/);
-   assert.doesNotMatch(JSON.stringify(denied), /cookies|yt-dlp|github/i);
-   assert.ok(denied.retryAt > Date.now());
-   const retried = await (await request('transcribe', id, 'POST')).json();
-   assert.equal(retried.retryAt, denied.retryAt);
- }
- const attempted = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
- assert.deepEqual(attempted.filter(call => call.id === 'aaaaaaaaaaa'), [
-   { id: 'aaaaaaaaaaa', captions: true }, { id: 'aaaaaaaaaaa', captions: false },
- ]);
- assert.deepEqual(attempted.filter(call => call.id === 'bbbbbbbbbbb'), [
-   { id: 'bbbbbbbbbbb', captions: true },
- ]);
- await request('transcribe', 'ccccccccccc', 'POST');
- const result = await until(async () => {
-   const value = await (await request('transcribe', 'ccccccccccc')).json();
-   return value.status === 'ready' && value;
- });
- assert.equal(result.source, 'human');
- assert.equal(result.cues[0].text, '日本語です');
- const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
- assert.deepEqual(calls, [
-   { id: 'aaaaaaaaaaa', captions: true }, { id: 'aaaaaaaaaaa', captions: false },
-   { id: 'bbbbbbbbbbb', captions: true }, { id: 'ccccccccccc', captions: true },
- ]);
- await request('transcribe', 'ddddddddddd', 'POST');
- const generated = await until(async () => {
-   const value = await (await request('transcribe', 'ddddddddddd')).json();
-   return value.status === 'ready' && value;
- });
- assert.equal(generated.cues[0].text, '音声からの字幕');
- const withAudio = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
- assert.deepEqual(withAudio.slice(calls.length), [
-   { id: 'ddddddddddd', captions: true }, { id: 'ddddddddddd', captions: false },
- ]);
- assert.deepEqual(await (await request('video-info', 'eeeeeeeeeee')).json(), { localMediaId: 'local', localPosition: 11 });
- const cues = [{ start: 1, end: 3, text: 'ローカル字幕です。' }];
- const cached = path.join(dir, '.data/mac-transcripts-v2', 'eeeeeeeeeee-imported.json');
- fs.writeFileSync(cached, JSON.stringify(cues));
- const imported = await (await request('transcribe', 'eeeeeeeeeee', 'POST')).json();
- assert.equal(imported.imported, true);
- assert.deepEqual(imported.cues, cues);
- const local = await fetch(base + 'local-transcript?id=local&quality=accurate', {
-   method: 'POST', headers: { 'X-Immersed-Request': '1' },
- });
- assert.deepEqual(await local.json(), imported);
- assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, withAudio.length);
- const info = await request('video-info', 'aaaaaaaaaaa');
- assert.equal(info.status, 429);
- assert.equal((await info.json()).code, 'youtube_rate_limited');
+test("provider-wide throttling preserves imported and cached captions", {timeout:15000}, async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"immersed-provider-"));
+ const tool=path.join(dir,"yt-dlp"),log=path.join(dir,"calls");
+ fs.writeFileSync(tool,`#!/usr/bin/env node
+ const fs=require("fs"),a=process.argv.slice(2),out=a[a.indexOf("-o")+1];
+ fs.appendFileSync(process.env.CALLS,JSON.stringify(a)+"\\n");
+ if(a.at(-1).includes("ccccccccccc")){
+ fs.writeFileSync(out.replace("%(ext)s","info.json"),JSON.stringify({subtitles:{ja:[]}}));
+ fs.writeFileSync(out.replace("%(ext)s","ja.json3"),JSON.stringify({events:[{tStartMs:1000,dDurationMs:2000,segs:[{utf8:"晴れです"}]}]}));
+ } else {
+ fs.writeFileSync(out.replace("%(ext)s","ja.json3"),"{");
+ console.error("ERROR: Unable to download video subtitles for 'ja': HTTP Error 429: Too Many Requests");
+ }`,{mode:0o755});
+ const child=spawn(process.execPath,["-e",`const s=require('./desktop/server.cjs').server;s.listen(0,'127.0.0.1',()=>console.log('PORT:'+s.address().port));`],{cwd:path.join(__dirname,".."),env:{...process.env,PATH:dir+path.delimiter+process.env.PATH,IMMERSED_APP_HOME:"",IMMERSED_DATA_ROOT:dir,CALLS:log},stdio:["ignore","pipe","inherit"]});
+ let stdout="";child.stdout.on("data",x=>stdout+=x);
+ t.after(async()=>{if(child.exitCode===null){child.kill();await new Promise(r=>child.once("exit",r));}fs.rmSync(dir,{recursive:true,force:true});});
+ async function until(check){for(let i=0;i<300;i++){const r=await check();if(r)return r;await new Promise(r=>setTimeout(r,25));}assert.fail("fixture timeout");}
+ const port=await until(()=>/PORT:(\d+)/.exec(stdout)?.[1]);
+ const req=(route,id,method="GET",body,quality="balanced",headers={"X-Immersed-Request":"1"})=>fetch("http://127.0.0.1:"+port+"/api/desktop/"+route+"?videoId="+id+"&quality="+quality,{method,body,headers});
+ const get=async(id,quality="balanced")=>(await req("transcribe",id,"GET",undefined,quality)).json();
+ await req("transcribe","ccccccccccc","POST");
+ const ready=await until(async()=>{const r=await get("ccccccccccc");return r.status==="ready"&&r;});
+ assert.equal(ready.source,"human");
+ await req("transcribe","aaaaaaaaaaa","POST");
+ const denied=await until(async()=>{const r=await get("aaaaaaaaaaa");return r.status==="unavailable"&&r;});
+ assert.equal(denied.code,"youtube_rate_limited");assert.ok(denied.retryAt>Date.now());
+ const blocked=await (await req("transcribe","bbbbbbbbbbb","POST",undefined,"accurate")).json();
+ assert.equal(blocked.retryAt,denied.retryAt);
+ assert.equal((await get("bbbbbbbbbbb","accurate")).code,denied.code);
+ assert.equal((await (await req("transcribe","ccccccccccc","POST")).json()).status,"ready");
+ const srt="1\n00:00:01,000 --> 00:00:03,000\n今日は晴れです。\n";
+ assert.equal((await req("transcript-import","bbbbbbbbbbb","POST",srt,"balanced",{})).status,403);
+ assert.equal((await req("transcript-import","bad","POST",srt)).status,400);
+ const imported=await (await req("transcript-import","bbbbbbbbbbb","POST",srt)).json();
+ assert.equal(imported.imported,true);
+ assert.equal((await get("bbbbbbbbbbb","accurate")).cues[0].text,"今日は晴れです。");
+ assert.equal((await req("transcript-import","bbbbbbbbbbb","POST",new Uint8Array([255]))).status,400);
+ assert.equal((await get("bbbbbbbbbbb")).cues[0].text,"今日は晴れです。");
+ const vtt="WEBVTT\n\n00:01.000 --> 00:02.000\n明日も晴れ。";
+ assert.equal((await (await req("transcript-import","bbbbbbbbbbb","POST",vtt)).json()).cues[0].text,"明日も晴れ。");
+ const calls=fs.readFileSync(log,"utf8").trim().split("\n").map(JSON.parse);
+ assert.equal(calls.length,3);
+ assert.ok(calls.slice(0,2).every(a=>a.includes("--write-subs")));
+ assert.equal(calls[2][calls[2].indexOf("--extractor-retries")+1],"0");
+ assert.ok(calls[2].at(-1).endsWith("aaaaaaaaaaa"));
+ const {createYouTubeGate,youtubeAccessFailure}=require("../desktop/youtube-errors.cjs");
+ let now=10000000; const gateFile=path.join(dir,"gate.json"),gate=createYouTubeGate(gateFile,()=>now);
+ assert.equal(gate.record(youtubeAccessFailure("HTTP Error 429")).retryAt,now+60000);
+ assert.equal(createYouTubeGate(gateFile,()=>now).current().retryAt,now+60000);
+ now+=60000;
+ assert.equal(gate.record(youtubeAccessFailure("HTTP Error 429")).retryAt,now+120000);
+ now+=120000;
+ assert.equal(gate.record(youtubeAccessFailure("sign in to confirm you're not a bot")).retryAt,now+900000);
+ const {abemaURL,abemaNewsURL}=require("../desktop/discovery.js");
+ assert.equal(abemaURL("https://abema.tv/video/episode/19-174_s1_p1?ref=example"), "https://abema.tv/video/episode/19-174_s1_p1");
+ assert.equal(abemaURL("https://abema.tv/video/title/19-174"), "https://abema.tv/video/title/19-174");
+ assert.equal(abemaURL("https://abema.tv/channels/news-plus/slots/B2fq6DCqxTbmTV"), "https://abema.tv/channels/news-plus/slots/B2fq6DCqxTbmTV");
+ assert.equal(abemaURL("https://abema.tv/video/episode/one/two"), null);
+ assert.equal(abemaURL("https://abema.tv/now-on-air"), "https://abema.tv/");
+ assert.equal(abemaURL(abemaNewsURL),abemaNewsURL);
+ for(const url of ["http://abema.tv/now-on-air","https://abema.tv.evil.test/now-on-air","https://user@abema.tv/now-on-air","https://abema.tv:444/now-on-air","https://abema.tv/oauth","https://abema.tv/now-on-air/%2e%2e/other"]) assert.equal(abemaURL(url),null);
+ assert.equal(abemaURL("https://abema.tv/now-on-air/abema-news?tracking=x#foo"),"https://abema.tv/now-on-air/abema-news");
 });

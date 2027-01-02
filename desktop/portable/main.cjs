@@ -7,6 +7,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..", "..");
 const origin = "http://127.0.0.1:4765";
+const { abemaURL } = require("../discovery.js");
 const externalHosts = new Set([
   "accounts.google.com", "ankiweb.net", "developers.google.com", "git.sr.ht",
   "github.com", "ko-fi.com", "www.reddit.com", "www.youtube.com",
@@ -17,7 +18,7 @@ function openExternal(url) {
   try {
     const target = new URL(url);
     if (target.protocol === "https:" && !target.username && !target.password &&
-        !target.port && externalHosts.has(target.hostname))
+        !target.port && (externalHosts.has(target.hostname) || abemaURL(target.href) === target.href))
       void shell.openExternal(target.href).catch(() => {});
   } catch {}
 }

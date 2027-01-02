@@ -24,6 +24,7 @@
         <button id="discoverButton" aria-pressed="false">Discover</button>
         <button id="watchButton" aria-pressed="true">Watch</button>
 <button id="netflixButton">Netflix</button>
+        <button id="abemaButton" aria-pressed="false" aria-controls="abemaPage">ABEMA</button>
         <button
           id="fullscreen"
           aria-label="Video fullscreen"
@@ -38,7 +39,7 @@
     </header>
     <section id="discovery" class="discoveryPage" aria-label="Discover videos" hidden>
       <div class="discoveryIntro"><h1>Discover</h1><button id="refreshDiscovery" class="muted">Refresh</button></div>
-      <nav id="discoverySections" class="discoveryTopics" aria-label="Browse YouTube">
+      <nav id="discoverySections" class="discoveryTopics" aria-label="Browse video sources">
         <button id="discoverTopicsButton" aria-pressed="true">Explore</button>
         <button id="discoverSubscriptionsButton" aria-pressed="false">Subscriptions</button>
       </nav>
@@ -55,6 +56,10 @@
       </div>
       <div id="discoveryBody"></div>
     </section>
+    <section id="abemaPage" aria-label="ABEMA Live TV" hidden>
+      <p id="abemaStatus" class="hint" role="status" hidden></p>
+      <div id="abemaPlayer" aria-label="ABEMA player"></div>
+    </section>
     <main id="watchPage">
       <section class="videoCard">
         <div class="video" id="video">
@@ -65,7 +70,7 @@
         <div class="videoFooter">
           <span class="badge" id="sourceBadge"></span
           ><span id="status" role="status"></span
-          ><button id="retrySubtitles" hidden>Retry subtitles</button><button id="download" hidden aria-label="Save video for offline playback" title="Save this video to Library to watch without internet"><span aria-hidden="true">⇩</span> <span id="downloadLabel">Save offline</span></button>
+          ><button id="retrySubtitles" hidden>Retry subtitles</button><button id="importSubtitles" hidden title="Import an SRT or WebVTT file you have permission to use">Import subtitles</button><input id="subtitleFile" type="file" accept=".srt,.vtt,text/vtt" hidden><button id="download" hidden aria-label="Save video for offline playback" title="Save this video to Library to watch without internet"><span aria-hidden="true">⇩</span> <span id="downloadLabel">Save offline</span></button>
         </div>
         <div id="speechProgress" class="speechProgress" hidden aria-live="polite"><div><span id="speechStage"></span><span id="speechPercent"></span></div><progress id="speechBar" max="100" aria-label="Subtitle preparation"></progress></div>
       <div id="chapters" hidden>

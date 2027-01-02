@@ -14,14 +14,34 @@ const { run: execute, signalGroup } = require("./process.cjs");
 const { youtubeAccessFailure, captionTrackRateLimited } = require("./youtube-errors.cjs");
 const anki = require("./anki.cjs").createAnki();
 const processAbort = new AbortController();
-const run = (file, args, options = {}) =>
-    execute(file, args, { ...options, signal: options.signal ? AbortSignal.any([processAbort.signal, options.signal]) : processAbort.signal }),
-  root = path.join(__dirname, ".."),
+const root = path.join(__dirname, ".."),
   cache = path.join(
     process.env.IMMERSED_DATA_ROOT || root,
     ".data/mac-transcripts-v2",
   );
 fs.mkdirSync(cache, { recursive: true });
+const youtubeGate = require("./youtube-errors.cjs").createYouTubeGate(path.join(cache,"youtube-cooldown.json"));
+function checkYouTubeGate() {
+  const issue = youtubeGate.current();
+  if (issue) throw Object.assign(Error(issue.message), {tool:"yt-dlp", youtube:issue});
+}
+async function run(file, args, options = {}) {
+  const isYouTube = file === "yt-dlp";
+  const captionProbe = isYouTube && args.includes("--skip-download") && args.includes("--write-subs");
+  const providerFailure = stderr => isYouTube && !(captionProbe && captionTrackRateLimited(stderr))
+    ? youtubeAccessFailure(stderr) : null;
+  if (isYouTube) checkYouTubeGate();
+  try {
+    const result = await execute(file,args,{...options,signal:options.signal ? AbortSignal.any([processAbort.signal,options.signal]) : processAbort.signal});
+    const issue = providerFailure(result.stderr);
+    if (issue) youtubeGate.record(issue);
+    return result;
+  } catch (error) {
+    const issue = providerFailure(error.stderr);
+    if (issue) error.youtube = youtubeGate.record(issue);
+    throw error;
+  }
+}
 const setup = process.env.IMMERSED_APP_HOME ? desktopSetup(process.env.IMMERSED_APP_HOME, root) : null;
 const portable = process.env.IMMERSED_INSTALL_CHANNEL === "portable";
 const appUpdates = require("./app-updates.cjs").createAppUpdates({
@@ -405,12 +425,10 @@ async function transcribe(id, quality = "balanced") {
       return;
     }
     if (controller.signal.aborted) throw Error("Preparation paused for the current video");
-    const captionAccessFailure = youtubeAccessFailure(captionErrors);
-    // Caption throttling does not prove that the separate audio endpoint is
-    // unavailable. Try the on-device speech path once, without extractor retry
-    // bursts; YouTube verification and other access failures still stop here.
-    const canTryAudio = captionTrackRateLimited(captionErrors);
-    if (captionAccessFailure && !canTryAudio) {
+    const blocked = youtubeGate.current();
+    const captionAccessFailure = blocked || youtubeAccessFailure(captionErrors);
+    const captionOnlyThrottle = !blocked && captionTrackRateLimited(captionErrors);
+    if (captionAccessFailure && !captionOnlyThrottle) {
       throw Object.assign(Error(captionAccessFailure.message), { youtube: captionAccessFailure });
     }
     jobs.set(key, { status: "processing", stage: "Preparing video audio" });
@@ -420,7 +438,7 @@ async function transcribe(id, quality = "balanced") {
         [
           "--no-playlist",
           "--no-progress",
-          ...(canTryAudio ? ["--retries", "0", "--extractor-retries", "0"] : []),
+          ...(captionOnlyThrottle ? ["--retries", "0", "--extractor-retries", "0"] : []),
           "--max-filesize",
           "1G",
           "-f",
@@ -432,9 +450,8 @@ async function transcribe(id, quality = "balanced") {
         { timeout: 10 * 60_000, maxBuffer: 1024 * 1024, signal: controller.signal },
       );
     } catch (error) {
-      // Keep the useful caption-throttle reason if the independent audio
-      // attempt also fails without a more specific YouTube access error.
-      if (canTryAudio && !youtubeAccessFailure(error.stderr)) error.youtube = captionAccessFailure;
+      if (captionOnlyThrottle && !controller.signal.aborted && !error.youtube)
+        error.youtube = youtubeGate.record(captionAccessFailure);
       throw error;
     }
     const file = fs
@@ -446,7 +463,13 @@ async function transcribe(id, quality = "balanced") {
           ! /\.(json3|vtt|srt)$/i.test(f) &&
           !f.endsWith(".json"),
       );
-    if (!file) throw Error("Video audio could not be accessed.");
+    if (!file) {
+      if (captionOnlyThrottle) {
+        const youtube = youtubeGate.record(captionAccessFailure);
+        throw Object.assign(Error(youtube.message), { youtube });
+      }
+      throw Error("Video audio could not be accessed.");
+    }
     videoPreparations.delete(key);
     jobs.set(key, { status: "queued", stage: "Preparing subtitles at your position" });
     const cues = await recognize(
@@ -472,7 +495,7 @@ async function transcribe(id, quality = "balanced") {
       status: controller.signal.aborted || e.code === "BACKGROUND_PAUSED" ? "paused" : "unavailable",
       message: controller.signal.aborted ? "Preparation paused while another video is active" : issue?.message || (e.tool === "yt-dlp" ? "Immersed could not fetch audio from YouTube. Try again later." : String(e.message).slice(0, 240)),
       canRetry: true,
-      ...(issue && !controller.signal.aborted && { code: issue.code, retryAt: Date.now() + 60_000 }),
+      ...(issue && !controller.signal.aborted && { code: issue.code, retryAt: issue.retryAt || Date.now() + 60_000 }),
     });
   } finally {
     if (videoPreparations.get(key) === controller) videoPreparations.delete(key);
@@ -510,6 +533,7 @@ async function videoInfo(id, { quick = false } = {}) {
   if (videoInfoCache.has(id)) return videoInfoCache.get(id);
   if (videoInfoPending.has(id)) return videoInfoPending.get(id);
   const task = (async () => {
+    checkYouTubeGate();
     if(quick) { try { const info=await youtubeMetadata.info(id);if(info?.language && info.duration > 180) {videoInfoCache.set(id,info);if(videoInfoCache.size>100)videoInfoCache.delete(videoInfoCache.keys().next().value);return info;} } catch { /* Compatibility fallback below. */ } }
     const { stdout } = await run(
       "yt-dlp",
@@ -695,6 +719,7 @@ async function fallback(req, res) {
     const query = (url.searchParams.get("query") || "").trim();
     if (!query || query.length > 120)
       return json(res, 400, { error: "Enter up to 120 characters" });
+    checkYouTubeGate();
     return json(res, 200, await searches.search(query, {
       nativeAudience: url.searchParams.get("nativeAudience") === "true",
       exact: url.searchParams.get("exact") === "true",
@@ -703,6 +728,25 @@ async function fallback(req, res) {
       minimumMinutes: Number(url.searchParams.get("minimumMinutes")),
       hideShorts: url.searchParams.get("hideShorts") !== "false",
     }));
+  }
+  if (url.pathname === "/api/desktop/transcript-import" && req.method === "POST") {
+    const id = url.searchParams.get("videoId");
+    if (!validId(id)) return json(res,400,{error:"Invalid video ID"});
+    const chunks = []; let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 10000000) return json(res,413,{error:"Choose a subtitle file smaller than 10 MB."});
+      chunks.push(chunk);
+    }
+    let cues;
+    try {
+      cues = require("../src/subtitles.ts").parseSubtitles(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)));
+    } catch { return json(res,400,{error:"Choose a valid UTF-8 SRT or WebVTT subtitle file."}); }
+    const file = path.join(cache,id+"-imported.json"), temp = file+"."+require("node:crypto").randomUUID()+".tmp";
+    try { fs.writeFileSync(temp,JSON.stringify(cues),{mode:0o600}); fs.renameSync(temp,file); }
+    finally { fs.rmSync(temp,{force:true}); }
+    for (const [key,controller] of videoPreparations) if (key.startsWith(id+":")) controller.abort();
+    return sendTranscript(res,url,savedSubtitleFile(id));
   }
   if (
     url.pathname === "/api/desktop/transcribe" &&
@@ -717,6 +761,10 @@ async function fallback(req, res) {
       const local = media.savedVideo(id);
       if (local) return json(res, 200, { status: "local-copy", localMediaId: local.id });
     }
+    const existing = state(id, quality, req.method === "POST");
+    if (existing.status === "ready") return sendTranscript(res,url,existing);
+    const blocked = youtubeGate.current();
+    if (blocked && !["processing","queued"].includes(existing.status)) return sendTranscript(res,url,{...existing,status:"unavailable",message:blocked.message,code:blocked.code,retryAt:blocked.retryAt,canRetry:true});
     if (req.method === "POST" && jobs.get(key)?.retryAt > Date.now()) {
       return sendTranscript(res, url, state(id, quality));
     }
@@ -735,8 +783,7 @@ async function fallback(req, res) {
     if (
       req.method === "POST" &&
       !["processing", "queued"].includes(jobs.get(key)?.status) &&
-      (state(id, quality, true).status !== "ready" ||
-        url.searchParams.get("retry") === "true")
+      state(id, quality, true).status !== "ready"
     ) {
       jobs.set(key, { status: "processing", stage: "Preparing video audio" });
       void transcribe(id, quality);
@@ -895,7 +942,7 @@ const server = http.createServer(async (req, res) => {
     }
     await fallback(req, res);
   } catch (error) {
-    const issue = error.tool === "yt-dlp" && youtubeAccessFailure(error.stderr);
+    const issue = error.youtube || (error.tool === "yt-dlp" && youtubeAccessFailure(error.stderr));
     if (error.tool === "yt-dlp" && !res.headersSent) {
       return json(res, issue?.status ?? 502, {
         error: issue?.message ?? "Immersed could not fetch this video from YouTube. Try again later.",

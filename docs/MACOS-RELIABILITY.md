@@ -63,7 +63,9 @@ A simulated screen-caption response changed a generated line from 猫 to 犬. Th
 
 ## Subtitle recovery when YouTube throttles captions
 
-The Mac service first keeps any usable original Japanese subtitle track. If automatic caption download returns an HTTP 429, it makes one bounded audio-only `yt-dlp` attempt with extractor retries disabled and sends available audio to the on-device speech recognizer. A separate sign-in verification failure does not trigger that retry. If audio is also unavailable, the player keeps its existing captions, shows the provider-specific limitation, and retries automatically with increasing delays while the video stays open. This reduces dependence on timed-text availability but cannot defeat a provider block that also prevents delivery of the video audio.
+The desktop service keeps usable original or imported subtitles. A caption-only HTTP 429 can trigger one audio attempt without extractor retries. An audio or provider-wide HTTP 429, sign-in verification, or a failed caption-throttle audio fallback starts a bounded cooldown. Playable cached or imported subtitles remain available during cooldown.
+
+The macOS ABEMA tab uses an isolated WebKit view inside the main window. Bridge tests verify navigation and layout. They do not verify live streams, on-demand access or subtitle availability.
 
 For the 1.1.1 change, run `npm run version:check`, `npm run test:mac:node`, `python3 -m unittest tests/test_mac_quality.py tests/test_mac_transcribe.py tests/test_mac_web_session.py tests/test_mac_focus.py tests/test_mac_install.py`, and `npx playwright test --config playwright.mac.config.ts`. The service fixture asserts that an HTTP 429 attempts audio once, that sign-in verification does not, and that a failed audio fallback retains the rate-limit classification. The caption review tests guard conservative text replacement and bounded cue-aligned sections. Live YouTube availability and subtitle recognition quality vary by video and account; deterministic fixtures do not establish universal provider access or accuracy.
 

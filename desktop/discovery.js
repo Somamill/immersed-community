@@ -50,7 +50,16 @@
         if (group[index]) output.push(group[index]);
     return output;
   }
-  const api = { options, queryFor, eligible, score, topics, balanceChannels };
+  function abemaURL(input) {
+    try {
+      const url = new URL(input);
+      if (url.protocol !== "https:" || url.hostname !== "abema.tv" || url.username || url.password || url.port ||
+          !/^\/(?:timetable|now-on-air(?:\/[a-z0-9-]+)?|video\/(?:title|episode)\/[a-z0-9_-]+|channels\/[a-z0-9-]+\/slots\/[a-zA-Z0-9_-]+)?$/.test(url.pathname)) return null;
+      return url.origin + (url.pathname === "/now-on-air" ? "/" : url.pathname);
+    } catch { return null; }
+  }
+  const abemaNewsURL = "https://abema.tv/now-on-air/abema-news";
+  const api = { options, queryFor, eligible, score, topics, balanceChannels, abemaURL, abemaNewsURL };
   if (typeof module === "object") module.exports = api;
   else root.ImmersedDiscovery = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

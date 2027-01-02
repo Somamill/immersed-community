@@ -52,6 +52,92 @@ final class BrowserSession: NSObject {
 }
 
 @MainActor
+final class ABEMAPlayer: NSObject, WKNavigationDelegate, WKUIDelegate {
+    private(set) var view: WKWebView?
+    var report: ((String) -> Void)?
+
+    private static func isOfficial(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host == "abema.tv" &&
+        url.user == nil && url.password == nil && url.port == nil
+    }
+
+    func open(_ address: String, in container: NSView, above study: NSView) {
+        guard address.utf8.count <= 2048, let url = URL(string: address), Self.isOfficial(url),
+              url.query == nil, url.fragment == nil,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              path.range(of: #"^/(timetable|now-on-air/[a-z0-9-]+|video/(title|episode)/[a-z0-9_-]+|channels/[a-z0-9-]+/slots/[a-zA-Z0-9_-]+)?$"#, options: .regularExpression) != nil else { return }
+        if view == nil {
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            config.preferences.isElementFullscreenEnabled = true
+            config.mediaTypesRequiringUserActionForPlayback = []
+            let player = WKWebView(frame: .zero, configuration: config)
+            player.navigationDelegate = self
+            player.uiDelegate = self
+            container.addSubview(player, positioned: .above, relativeTo: study)
+            view = player
+        }
+        view?.load(URLRequest(url: url))
+    }
+
+    func layout(_ data: [String: Any], over study: NSView) {
+        guard let view, let x = data["x"] as? Double, let y = data["y"] as? Double,
+              let width = data["width"] as? Double, let height = data["height"] as? Double,
+              [x, y, width, height].allSatisfy({ $0.isFinite }), width > 0, height > 0 else { return }
+        let bounds = study.bounds
+        let frame = CGRect(x: x, y: study.isFlipped ? y : bounds.height - y - height, width: width, height: height)
+        let clipped = frame.intersection(bounds)
+        view.isHidden = clipped.isEmpty || data["hidden"] as? Bool == true
+        if !clipped.isEmpty { view.frame = study.convert(clipped, to: view.superview) }
+    }
+
+    func close() {
+        view?.stopLoading()
+        view?.navigationDelegate = nil
+        view?.uiDelegate = nil
+        view?.removeFromSuperview()
+        view = nil
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if action.targetFrame?.isMainFrame != false {
+            guard Self.isOfficial(url) else {
+                report?("ABEMA could not open this page in the player.")
+                decisionHandler(.cancel)
+                return
+            }
+        } else if !["https", "about", "blob"].contains(url.scheme ?? "") {
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url, Self.isOfficial(url) { webView.load(action.request) }
+        else { report?("ABEMA could not open this page in the player.") }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { report?("") }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { report?("ABEMA couldn’t load. Reopen the ABEMA tab to retry.") }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        report?("ABEMA couldn’t load. Reopen the ABEMA tab to retry.")
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        report?("The ABEMA player stopped. Reopen the ABEMA tab to reload it.")
+    }
+}
+
+@MainActor
 final class NetflixFocusView: NSView {
     var studyHeight: NSLayoutConstraint?
     var expanded = false {
@@ -176,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     var gestureY: CGFloat = 0
     var gestureFired = false
     let browserSession = BrowserSession()
+    private let abemaPlayer = ABEMAPlayer()
     var netflixView: WKWebView?
     var netflixSplit: NSSplitView?
     var netflixFocus: NetflixFocusView?
@@ -476,6 +563,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                   url.scheme == "https", url.host == "accounts.google.com",
                   url.path == "/o/oauth2/v2/auth", url.user == nil, url.password == nil else { return }
             NSWorkspace.shared.open(url)
+        } else if ["openABEMA", "layoutABEMA", "closeABEMA"].contains(action) {
+            guard let caller = message.frameInfo.request.url, caller.scheme == "http",
+                  caller.port == Int(servicePort) else { return }
+            if action == "closeABEMA" { abemaPlayer.close(); return }
+            if action == "openABEMA", let address = object["url"] as? String, let container = web.superview {
+                abemaPlayer.report = { [weak self] text in
+                    guard let self, let payload = try? JSONEncoder().encode(text) else { return }
+                    self.web.evaluateJavaScript("window.immersedABEMAStatus?.(\(String(decoding: payload, as: UTF8.self)))", completionHandler: nil)
+                }
+                abemaPlayer.open(address, in: container, above: web)
+            }
+            abemaPlayer.layout(object, over: web)
         } else if action == "openNetflix" {
             openNetflix(object["url"] as? String)
         } else if action == "closeNetflix" {

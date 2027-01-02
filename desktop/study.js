@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id),
   };
 const iconPaths = {
   previous: '<path d="m14 6-6 6 6 6"/>', next: '<path d="m10 6 6 6-6 6"/>',
+  abema: '<rect x="3" y="8" width="18" height="12" rx="3"/><path d="m8 3 4 5 4-5m-6 9 5 2-5 2Z"/>',
   netflix: '<path d="M7 20V4l10 16V4"/>',
   discover: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/>',
   play: '<path d="m9 5 11 7-11 7Z"/>', watch: '<rect x="3" y="4" width="18" height="14" rx="4"/><path d="m10 8 5 3-5 3M8 21h8"/>',
@@ -384,6 +385,7 @@ function stopMedia() {
   coverageTokens = [];
   $("understanding").hidden = true;
   $("download").hidden = true;
+  $("importSubtitles").hidden = true;
   if (nativeYouTubeFullscreen) exitVideoFullscreen();
   restoreFullscreenStudy();
   if (document.fullscreenElement) void document.exitFullscreen();
@@ -562,6 +564,7 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
   showWatch();
   stopMedia();
   source = { type: "youtube", id, title: title || id };
+  $("importSubtitles").hidden = false;
   const generation = requestGeneration;
   status("Checking original language…");
   let cached;
@@ -886,6 +889,20 @@ window.immersedWindowVisibility = visible => {
   studyVisibilityChanged();
 };
 $("retrySubtitles").onclick = () => void beginTranscript(true);
+$("importSubtitles").onclick = () => $("subtitleFile").click();
+$("subtitleFile").onchange = async event => {
+  const file = event.target.files?.[0], id = source?.type === "youtube" ? source.id : null;
+  event.target.value = "";
+  if (!file || !id) return;
+  const generation = requestGeneration;
+  if (file.size > 10000000 || !/\.(srt|vtt)$/i.test(file.name)) {
+    status("Choose a UTF-8 SRT or WebVTT file smaller than 10 MB.", true); return;
+  }
+  try {
+    const data = await api("desktop/transcript-import",{videoId:id},"POST",file);
+    if (generation === requestGeneration && source?.id === id) void beginTranscript(false,0,data);
+  } catch (error) { if (generation === requestGeneration) status(error.message,true); }
+};
 async function beginTranscript(retry = false, retries = 0, cached = null, at = currentTime()) {
   if (!source || !["youtube", "local"].includes(source.type)) return;
   stopTranscriptRequest();
@@ -990,7 +1007,7 @@ async function pollTranscript(watch, initial = null) {
     speechProgress(data);
     if (data.status === "ready") {
       watch.finished = true;
-      status("");
+      status(data.imported ? "Using your imported subtitles." : "");
       watch.original = data.source === "youtube-asr" && source?.type === "youtube";
       watch.checked = new Set();
       void sampleCoverage();
@@ -2434,26 +2451,31 @@ const discoveryTopics = ImmersedDiscovery.topics;
 let discoveryRequest;
 function showWatch() {
   discoveryRequest?.abort();
-  $("discovery").hidden = true;
-  $("watchPage").hidden = false;
-  $("discoverButton").setAttribute("aria-pressed", "false");
-  $("watchButton").setAttribute("aria-pressed", "true");
-  $("fullscreen").disabled = false;
+  selectWatchPage("watch");
   searchGeneration++;
 }
-function showDiscovery(query = discoveryQuery) {
+function selectWatchPage(page) {
+  $("watchPage").hidden = page !== "watch";
+  $("discovery").hidden = page !== "discover";
+  if (page !== "abema" && !$("abemaPage").hidden) abemaCommand("closeABEMA");
+  $("abemaPage").hidden = page !== "abema";
+  document.body.classList.toggle("abemaMode", page === "abema");
+  for (const [id, tab] of [["watchButton", "watch"], ["discoverButton", "discover"], ["abemaButton", "abema"]])
+    $(id).setAttribute("aria-pressed", String(page === tab));
+  $("fullscreen").disabled = page !== "watch";
+}
+function enterBrowsePage(page) {
   speechProgress();
   if (nativeYouTubeFullscreen || document.fullscreenElement) exitVideoFullscreen();
   closePanel();
   closeLookup();
   pause();
-  $("watchPage").hidden = true;
-  $("discovery").hidden = false;
-  $("discoverButton").setAttribute("aria-pressed", "true");
-  $("watchButton").setAttribute("aria-pressed", "false");
-  $("fullscreen").disabled = true;
+  selectWatchPage(page);
+}
+function showDiscovery(query = discoveryQuery) {
+  enterBrowsePage("discover");
   $("discoveryTopics").hidden = false;
-  selectDiscoverySection(false);
+  selectDiscoverySection("explore");
   for (const topic of $("discoveryTopics").children)
     topic.setAttribute("aria-pressed", String(topic.textContent === discoveryTopic));
   void searchYouTube(query);
@@ -2463,12 +2485,42 @@ for (const [name, [query]] of discoveryTopics) {
   topic.setAttribute("aria-pressed", "false");
   $("discoveryTopics").append(topic);
 }
-function selectDiscoverySection(subscriptions) {
-  $("discoverTopicsButton").setAttribute("aria-pressed", String(!subscriptions));
-  $("discoverSubscriptionsButton").setAttribute("aria-pressed", String(subscriptions));
-  $("refreshDiscovery").hidden = subscriptions;
-  $("discoveryBrowseControls").hidden = subscriptions;
+function selectDiscoverySection(section) {
+  $("discoverTopicsButton").setAttribute("aria-pressed", String(section === "explore"));
+  $("discoverSubscriptionsButton").setAttribute("aria-pressed", String(section === "subscriptions"));
+  $("refreshDiscovery").hidden = section !== "explore";
+  $("discoveryBrowseControls").hidden = section !== "explore";
 }
+function abemaCommand(action, payload = {}) {
+  window.webkit?.messageHandlers?.immersed?.postMessage({ action, ...payload });
+}
+const abemaPlayer = $("abemaPlayer");
+function abemaFrame() {
+  const rect = abemaPlayer.getBoundingClientRect();
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+}
+function syncABEMAFrame() {
+  if ($("abemaPage").hidden) return;
+  abemaCommand("layoutABEMA", { ...abemaFrame(), hidden: $("panel").open });
+}
+new ResizeObserver(syncABEMAFrame).observe(abemaPlayer);
+window.addEventListener("resize", syncABEMAFrame);
+new MutationObserver(syncABEMAFrame).observe($("panel"), { attributes: true, attributeFilter: ["open"] });
+window.immersedABEMAStatus = message => {
+  $("abemaStatus").textContent = message;
+  $("abemaStatus").hidden = !message;
+  syncABEMAFrame();
+};
+function showABEMA(pasted = null) {
+  enterBrowsePage("abema");
+  discoveryRequest?.abort();
+  searchGeneration++;
+  discoveryPaint = null;
+  const native = !!window.webkit?.messageHandlers?.immersed;
+  window.immersedABEMAStatus(native ? "Loading ABEMA…" : "The inline ABEMA player is available in Immersed for macOS.");
+  if (native) abemaCommand("openABEMA", { url: pasted ?? ImmersedDiscovery.abemaNewsURL, ...abemaFrame() });
+}
+$("abemaButton").onclick = () => showABEMA();
 $("discoverTopicsButton").onclick = () => showDiscovery();
 $("discoveryLength").onchange = event => {
   prefs.minimumMinutes = Number(event.target.value);
@@ -2484,7 +2536,7 @@ async function showSubscriptions() {
   const { signal } = controller;
   searchGeneration++;
   discoveryPaint = null;
-  selectDiscoverySection(true);
+  selectDiscoverySection("subscriptions");
   $("discoveryTopics").hidden = true;
   const body = $("discoveryBody"), heading = el("h2", "Subscriptions");
   const status = el("p", "Loading subscriptions…", "hint");
@@ -2869,6 +2921,8 @@ $("search").onsubmit = (e) => {
   e.preventDefault();
   const value = $("query").value.trim(),
     id = idFrom(value);
+const abema = ImmersedDiscovery.abemaURL(value);
+  if (abema) { $("query").value = ""; showABEMA(abema); return; }
 if (ImmersedNetflix.netflixURL(value)) { $("query").value = ""; openNetflix(value); return; }
   if (id) {
     closePanel();
@@ -2923,7 +2977,7 @@ window.immersedYouTubeFullscreen = enabled => {
   updateFullscreenStudy();
 };
 window.immersedYouTubeFullscreenShortcut = exit => {
-  if (source?.type !== "youtube" || !$("discovery").hidden) return;
+  if (source?.type !== "youtube" || $("watchPage").hidden) return;
   if (exit && selected) closeLookup();
   else if (exit) { if (nativeYouTubeFullscreen) exitVideoFullscreen(); }
   else void toggleFullscreen().catch(error => status(error.message, true));
@@ -3002,7 +3056,7 @@ $("replay").title = "Replay subtitle · R";
 $("replay").setAttribute("aria-keyshortcuts", "R");
 $("replay").onclick = replaySubtitle;
 window.immersedTrackpad = direction => {
-  if (!$("panel").open && $("discovery").hidden && !selected &&
+  if (!$("panel").open && !$("watchPage").hidden && !selected &&
       !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) skip(direction);
 };
 $("previous").onclick = () => skip(-1);
@@ -3145,7 +3199,7 @@ document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.isComposing) return;
   const editing = e.target.isContentEditable || e.target.closest?.('input,textarea,select');
   if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && source && cues.length &&
-      !editing && !$("panel").open && $("discovery").hidden) {
+      !editing && !$("panel").open && !$("watchPage").hidden) {
     e.preventDefault(); findInSubtitles(); return;
   }
   if (e.altKey && !e.ctrlKey && !e.metaKey && ["ArrowLeft", "ArrowRight"].includes(e.key) &&
@@ -3161,7 +3215,7 @@ document.addEventListener("keydown", (e) => {
     !e.metaKey &&
     !e.ctrlKey &&
     !e.altKey &&
-    $("discovery").hidden &&
+    !$("watchPage").hidden &&
     !editing && !$("panel").open
   ) {
     e.preventDefault();
@@ -3185,7 +3239,7 @@ document.addEventListener("keydown", (e) => {
     e.metaKey ||
     e.ctrlKey ||
     $("panel").open ||
-    !$("discovery").hidden
+    $("watchPage").hidden
   )
     return;
   // Let focused controls handle their own Space activation.
@@ -3213,7 +3267,7 @@ const subtitleBoundary = ImmersedSubtitlePlayback.createBoundary();
 let subtitlePauseCue = null, boundarySource = null;
 let last = 0, lastPlayingState = null;
 function tick(t) {
-  if (t - last > 100 && studyVisible() && $("discovery").hidden) {
+  if (t - last > 100 && studyVisible() && !$("watchPage").hidden) {
     last = t;
     const sourceKey = source ? source.type + ":" + source.id : null;
     if (sourceKey !== boundarySource) { boundarySource = sourceKey; subtitleBoundary.reset(); subtitlePauseCue = null; }
@@ -3265,7 +3319,7 @@ applyPreferences();
 
 for (const [id, label, icon] of [
   ["discoverButton", "Discover", "discover"], ["watchButton", "Watch", "watch"],
-  ["netflixButton", "Netflix", "netflix"],
+  ["netflixButton", "Netflix", "netflix"], ["abemaButton", "ABEMA", "abema"],
   ["openFile", "Open file", "folder"], ["libraryButton", "Library", "library"],
   ["wordsButton", "Words", "words"], ["settingsButton", "Settings", "settings"],
   ["findSubtitle", "Find in subtitles", "search"],

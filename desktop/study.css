@@ -1122,7 +1122,7 @@ body.light .understanding { color: var(--dot-accent); }
 body.netflixMode { min-width: 0; }
 .netflixMode header { position: static; margin: 12px; padding: 8px; width: auto; min-width: 0; }
 .netflixMode header .brand, .netflixMode #search, .netflixMode #discoverButton,
-.netflixMode #watchButton, .netflixMode #netflixButton, .netflixMode #openFile,
+.netflixMode #watchButton, .netflixMode #netflixButton, .netflixMode #abemaButton, .netflixMode #openFile,
 .netflixMode #libraryButton, .netflixMode .videoCard { display: none; }
 .netflixMode header nav { width: 100%; justify-content: flex-end; }
 .netflixMode header .brand { display: flex; min-width: 0; gap: 4px; }
@@ -1302,3 +1302,12 @@ html[data-dot-theme] body button.understanding { background: transparent; border
 .subscriptionList { list-style: none; padding: 0; margin: 16px 0; }
 .subscriptionList > li { border-bottom: 1px solid var(--dot-border); }
 .subscriptionList .creditLink { width: 100%; overflow-wrap: anywhere; }
+
+body.abemaMode { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+.abemaMode > header { flex: none; }
+#abemaPage:not([hidden]) {
+  display: flex; flex: 1; flex-direction: column; min-height: 0;
+  width: 100%;
+}
+#abemaStatus { margin: 8px 16px; }
+#abemaPlayer { flex: 1; min-height: 0; }

@@ -94,3 +94,55 @@ test("app update settings expose the direct release independently of Kotoba Atla
   await expect(page.getByRole("heading", { name: "Kotoba Atlas" })).toBeVisible();
   expect(checks).toBe(1);
 });
+
+test("ABEMA official links and local caption import while provider throttles", async ({ page }) => {
+  let searches=0;
+  await page.route("**/api/desktop/search?*",route=>{searches++;return route.fulfill({json:[]});});
+  await page.route("**/api/desktop/video-info?*",route=>route.fulfill({status:429,json:{error:"Provider cooldown",code:"youtube_rate_limited"}}));
+  await page.route("**/api/desktop/transcribe?*",route=>route.fulfill({json:{status:"unavailable",code:"youtube_rate_limited",retryAt:Date.now()+60000,canRetry:true}}));
+  await page.route("**/api/desktop/transcript-import?*",route=>route.fulfill({json:{status:"ready",source:"human",imported:true,cues:[{start:0,end:3,text:"今日は晴れです。"}]}}));
+  await page.route("https://www.youtube.com/**",route=>route.abort());
+  await page.goto("/");
+  await page.locator("#query").fill("https://abema.tv/now-on-air/abema-news?ref=example");
+  await page.locator("#query").press("Enter");
+  await expect(page.getByRole("region", { name: "ABEMA Live TV" })).toBeVisible();
+  expect(searches).toBe(0);
+  await page.locator("#query").fill("https://www.youtube.com/watch?v=aaaaaaaaaaa");
+  await page.locator("#query").press("Enter");
+  await expect(page.getByRole("button",{name:"Import subtitles"})).toBeVisible();
+  await page.locator("#subtitleFile").setInputFiles({name:"sample.srt",mimeType:"text/plain",buffer:Buffer.from("1\n00:00:00,000 --> 00:00:03,000\n今日は晴れです。")});
+  await expect(page.locator("#status")).toHaveText(/Using your imported subtitles|local dictionary is unavailable/i);
+});
+
+test("ABEMA opens and closes the inline native player from its own tab", async ({ page }) => {
+  await page.addInitScript(() => {
+    const messages: unknown[] = [];
+    Object.defineProperty(window, "webkit", {
+      value: { messageHandlers: { immersed: { postMessage: (message: unknown) => messages.push(message) } } },
+      configurable: true,
+    });
+    Object.defineProperty(window, "abemaTestMessages", { value: messages });
+  });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Navigation", exact: true });
+  const abema = nav.getByRole("button", { name: "ABEMA", exact: true });
+  await abema.click();
+  await expect(abema).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#discovery")).toBeHidden();
+  await expect(page.locator("#abemaPlayer")).toBeVisible();
+  await expect(page.locator("#abemaPlayer")).toBeInViewport();
+  await expect(page.locator("#abemaPage button, #abemaPage h1")).toHaveCount(0);
+  await page.locator("#query").fill("https://abema.tv/video/episode/19-174_s1_p1?ref=example");
+  await page.locator("#query").press("Enter");
+  await expect(page.getByRole("region", { name: "ABEMA Live TV" })).toBeVisible();
+  await nav.getByRole("button", { name: "Watch", exact: true }).click();
+  await expect(abema).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#watchPage")).toBeVisible();
+  const messages = await page.evaluate(() => (window as unknown as {
+    abemaTestMessages: { action: string; url?: string; height?: number }[];
+  }).abemaTestMessages);
+  const opens = messages.filter(message => message.action === "openABEMA");
+  expect(opens.map(message => message.url)).toEqual(["https://abema.tv/now-on-air/abema-news", "https://abema.tv/video/episode/19-174_s1_p1"]);
+  expect(opens.every(message => (message.height ?? 0) > 800)).toBe(true);
+  expect(messages.some(message => message.action === "closeABEMA")).toBe(true);
+});
