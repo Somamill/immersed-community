@@ -47,6 +47,38 @@ Primary references checked 2026-11-20:
 - CLI and headless browser workflows for coding agents. [Playwright coding agents](https://playwright.dev/docs/getting-started-cli).
 - Native test destinations, command-line tools and result bundles. [Apple Xcode command-line tools](https://developer.apple.com/documentation/xcode/xcode-command-line-tool-reference), [Apple test results](https://developer.apple.com/documentation/xcode/running-tests-and-interpreting-results), [MobileBuildMCP upstream changelog](https://github.com/getsentry/MobileBuildMCP/blob/main/CHANGELOG.md).
 
+## Free tools for design and assets
+
+Keep editable sources and export settings with the project. Choose the tool that matches the artifact and verify the export in the target app or engine.
+
+| Work | Tool | How to use it |
+| --- | --- | --- |
+| Interface design and review | [Impeccable](https://github.com/pbakaus/impeccable), [Hallmark](https://github.com/Nutlope/hallmark), [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | Use the first two for required checks. Use UI/UX Pro Max as an optional reference and keep the existing dot. design system authoritative. |
+| Vector icons and raster exports | [Inkscape](https://inkscape.org/), [resvg](https://github.com/linebender/resvg) | Keep the SVG source and use resvg for local batch exports. Inspect alpha, color, and the target sizes. |
+| Painted textures and animation frames | [Krita](https://krita.org/), [Agent Sprite Forge](https://github.com/0x0funky/agent-sprite-forge) | Use Krita for editable artwork. Use Sprite Forge as optional workflow guidance for sheets and tilemaps. Inspect frame alignment and import settings in the engine. |
+| 3D assets and procedural materials | [Blender](https://www.blender.org/), [Material Maker](https://github.com/RodZill4/material-maker) | Keep editable models and material graphs. Check normals, channel packing, color spaces, and appearance in the target renderer. |
+| Motion and video | [Hyperframes](https://github.com/heygen-com/hyperframes), [RAEA](https://github.com/shinyobjectz/raea), [FFmpeg](https://ffmpeg.org/) | Use Hyperframes for the standard workflow. RAEA is an optional local engine for code-driven scenes. Inspect the rendered output and keep the source. |
+| Game playback and export | [Godot](https://godotengine.org/) | Use the project-pinned editor. Pair headless checks with an actual play or motion check when the result is visual. |
+| Optional local agent assistance | [Ollama](https://github.com/ollama/ollama), [MinerU](https://github.com/opendatalab/MinerU) | Use a compatible local model for drafts and document extraction when useful. Check model licenses and verify important outputs against the source. |
+
+### Repeatable local exports and checks
+
+Use [libvips](https://github.com/libvips/libvips) for PNG delivery assets. From the kit root, run:
+
+```sh
+sh scripts/export-asset.sh source.png output.png 512
+```
+
+The recipe preserves aspect ratio, avoids enlarging the source, prints the output dimensions, and requires a new destination. Keep the editable source and preview the exported PNG in its target app. Use confirmed brand and color profile settings for production exports.
+
+| Optional tool or feature | Use |
+| --- | --- |
+| [Playwright visual snapshots](https://playwright.dev/docs/test-snapshots) | Compare a scoped web component with an approved baseline on the same browser and OS. |
+| [KTX-Software](https://github.com/KhronosGroup/KTX-Software), [LibreSprite](https://github.com/LibreSprite/LibreSprite) | Prepare compressed textures or refine sprite sheets. Validate imports in the target engine. |
+| [MLX LM](https://github.com/ml-explore/mlx-lm) | Run a compatible open model locally for focused agent tasks. |
+| [k6](https://grafana.com/docs/k6/latest/), [Supabase CLI](https://github.com/supabase/cli) | Check an approved local service under load or validate a project using local Supabase. |
+| [Defold](https://defold.com/manuals/bob/), [Bevy](https://bevy.org/) | Optional engines for projects that choose Lua or Rust respectively. |
+
 ## Installed development workflows
 
 Load the installed `gh` skill for GitHub CLI work, `build-run-debug` alongside the

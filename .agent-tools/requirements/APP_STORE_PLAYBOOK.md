@@ -111,6 +111,7 @@ For each App Store setup, version, or release task, inspect the actual App Store
 | Area | Complete and check against the release |
 | --- | --- |
 | Build and artwork | Select the intended build. Check the compiled app icon and any required listing artwork, including platform variants. Correct the asset catalog and rebuild if the icon itself is wrong. Populate the required screenshot sets and applicable previews. |
+| Copyright | At the first release of each calendar year, verify the year and existing rights-holder credit on every platform draft, the app’s About or Credits screen, and its public pages. Preserve prior years and contributor credits in repository notices. |
 | Product page | Complete the name, subtitle, category, description, keywords, support URL, and applicable marketing, copyright and version fields. Check localized metadata and media for each intended storefront. |
 | What’s New | For each update, verify localized, build-specific notes in the [bullet format](#whats-new-for-every-app-update) and check that the saved field matches the repository’s release metadata. |
 | Age and accessibility | Answer the age-rating questionnaire from actual content and capabilities, including web access, user content and communication where present. Complete applicable accessibility declarations from features the app actually supports. |
