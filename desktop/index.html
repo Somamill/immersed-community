@@ -24,6 +24,7 @@
         <button id="discoverButton" aria-pressed="false">Discover</button>
         <button id="watchButton" aria-pressed="true">Watch</button>
 <button id="netflixButton">Netflix</button>
+        <button id="abemaButton" aria-pressed="false" aria-controls="abemaPage">ABEMA</button>
         <button
           id="fullscreen"
           aria-label="Video fullscreen"
@@ -41,7 +42,6 @@
       <nav id="discoverySections" class="discoveryTopics" aria-label="Browse video sources">
         <button id="discoverTopicsButton" aria-pressed="true">Explore</button>
         <button id="discoverSubscriptionsButton" aria-pressed="false">Subscriptions</button>
-        <button id="discoverABEMAButton" aria-pressed="false">ABEMA · Live TV</button>
       </nav>
       <div id="discoveryBrowseControls" class="discoveryBrowseControls">
         <div id="discoveryTopics" class="discoveryTopics" role="group" aria-label="Video topics"></div>
@@ -55,6 +55,12 @@
         </div>
       </div>
       <div id="discoveryBody"></div>
+    </section>
+    <section id="abemaPage" class="discoveryPage" aria-labelledby="abemaHeading" hidden>
+      <div class="discoveryIntro"><h1 id="abemaHeading">ABEMA Live TV</h1></div>
+      <p id="abemaStatus" class="hint" role="status" hidden></p>
+      <div id="abemaLinks" class="abemaLinks"></div>
+      <div id="abemaPlayer" aria-label="ABEMA player"></div>
     </section>
     <main id="watchPage">
       <section class="videoCard">

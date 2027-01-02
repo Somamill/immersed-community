@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id),
   };
 const iconPaths = {
   previous: '<path d="m14 6-6 6 6 6"/>', next: '<path d="m10 6 6 6-6 6"/>',
+  abema: '<rect x="3" y="8" width="18" height="12" rx="3"/><path d="m8 3 4 5 4-5m-6 9 5 2-5 2Z"/>',
   netflix: '<path d="M7 20V4l10 16V4"/>',
   discover: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/>',
   play: '<path d="m9 5 11 7-11 7Z"/>', watch: '<rect x="3" y="4" width="18" height="14" rx="4"/><path d="m10 8 5 3-5 3M8 21h8"/>',
@@ -2416,27 +2417,29 @@ const discoveryTopics = ImmersedDiscovery.topics;
 let discoveryRequest;
 function showWatch() {
   discoveryRequest?.abort();
-  $("discovery").hidden = true;
-  $("watchPage").hidden = false;
-  $("discoverButton").setAttribute("aria-pressed", "false");
-  $("watchButton").setAttribute("aria-pressed", "true");
-  $("fullscreen").disabled = false;
+  selectWatchPage("watch");
   searchGeneration++;
 }
-function enterDiscovery() {
+function selectWatchPage(page) {
+  $("watchPage").hidden = page !== "watch";
+  $("discovery").hidden = page !== "discover";
+  if (page !== "abema" && !$("abemaPage").hidden) abemaCommand("closeABEMA");
+  $("abemaPage").hidden = page !== "abema";
+  document.body.classList.toggle("abemaMode", page === "abema");
+  for (const [id, tab] of [["watchButton", "watch"], ["discoverButton", "discover"], ["abemaButton", "abema"]])
+    $(id).setAttribute("aria-pressed", String(page === tab));
+  $("fullscreen").disabled = page !== "watch";
+}
+function enterBrowsePage(page) {
   speechProgress();
   if (nativeYouTubeFullscreen || document.fullscreenElement) exitVideoFullscreen();
   closePanel();
   closeLookup();
   pause();
-  $("watchPage").hidden = true;
-  $("discovery").hidden = false;
-  $("discoverButton").setAttribute("aria-pressed", "true");
-  $("watchButton").setAttribute("aria-pressed", "false");
-  $("fullscreen").disabled = true;
+  selectWatchPage(page);
 }
 function showDiscovery(query = discoveryQuery) {
-  enterDiscovery();
+  enterBrowsePage("discover");
   $("discoveryTopics").hidden = false;
   selectDiscoverySection("explore");
   for (const topic of $("discoveryTopics").children)
@@ -2451,39 +2454,50 @@ for (const [name, [query]] of discoveryTopics) {
 function selectDiscoverySection(section) {
   $("discoverTopicsButton").setAttribute("aria-pressed", String(section === "explore"));
   $("discoverSubscriptionsButton").setAttribute("aria-pressed", String(section === "subscriptions"));
-  $("discoverABEMAButton").setAttribute("aria-pressed", String(section === "abema"));
   $("refreshDiscovery").hidden = section !== "explore";
   $("discoveryBrowseControls").hidden = section !== "explore";
 }
+function abemaCommand(action, payload = {}) {
+  window.webkit?.messageHandlers?.immersed?.postMessage({ action, ...payload });
+}
+const abemaPlayer = $("abemaPlayer");
+function abemaFrame() {
+  const rect = abemaPlayer.getBoundingClientRect();
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+}
+function syncABEMAFrame() {
+  if ($("abemaPage").hidden) return;
+  abemaCommand("layoutABEMA", { ...abemaFrame(), hidden: $("panel").open });
+}
+new ResizeObserver(syncABEMAFrame).observe(abemaPlayer);
+window.addEventListener("resize", syncABEMAFrame);
+new MutationObserver(syncABEMAFrame).observe($("panel"), { attributes: true, attributeFilter: ["open"] });
+window.immersedABEMAStatus = message => {
+  $("abemaStatus").textContent = message;
+  $("abemaStatus").hidden = !message;
+  syncABEMAFrame();
+};
 function showABEMA(pasted = null) {
-  enterDiscovery();
+  enterBrowsePage("abema");
   discoveryRequest?.abort();
   searchGeneration++;
   discoveryPaint = null;
-  selectDiscoverySection("abema");
-  const body = $("discoveryBody");
-  const bridge = window.webkit?.messageHandlers?.immersed;
-  body.replaceChildren(el("h2","ABEMA Live TV"), el("p",bridge
-    ? "Try the experimental built-in ABEMA viewer, or open a channel in your browser. ABEMA controls playback, region availability, subscriptions and captions."
-    : "Open live Japanese TV in your browser. ABEMA controls playback, region availability, subscriptions and captions.","hint"));
-  body.append(el("p","Live automatic subtitles are unavailable for ABEMA. For media you have permission to process, use the local speech engine or an authorized subtitle file.","hint"));
-  const list = el("ul");
-  for (const [label,url] of [...(pasted ? [["Open selected ABEMA page",pasted]] : []), ...ImmersedDiscovery.abemaLinks]) {
-    const link = el("a",label,"creditLink"); link.href = url;
-    const row = el("li");
-    if (bridge) {
-      const open = button(label + " · Open in Immersed", () => {
-        const safe = ImmersedDiscovery.abemaURL(url);
-        if (safe) bridge.postMessage({action:"openABEMA",url:safe});
-      });
-      row.append(open, document.createTextNode(" "), link);
-      link.textContent = "Open in browser";
-    } else row.append(link);
-    list.append(row);
+  const native = !!window.webkit?.messageHandlers?.immersed;
+  const destinations = pasted ? [["Selected page", pasted], ...ImmersedDiscovery.abemaLinks] : ImmersedDiscovery.abemaLinks;
+  function open(url) {
+    for (const control of $("abemaLinks").children)
+      control.setAttribute("aria-pressed", String(control.dataset.url === url));
+    window.immersedABEMAStatus(native ? "Loading ABEMA…" : "The inline ABEMA player is available in Immersed for macOS.");
+    if (native) abemaCommand("openABEMA", { url, ...abemaFrame() });
   }
-  body.append(list, button("Study an authorized local media file", () => { showWatch(); $("openFile").click(); }));
+  $("abemaLinks").replaceChildren(...destinations.map(([label, url]) => {
+    const control = button(label, () => open(url));
+    control.dataset.url = url;
+    return control;
+  }));
+  open(pasted ?? ImmersedDiscovery.abemaLinks[0][1]);
 }
-$("discoverABEMAButton").onclick = () => showABEMA();
+$("abemaButton").onclick = () => showABEMA();
 $("discoverTopicsButton").onclick = () => showDiscovery();
 $("discoveryLength").onchange = event => {
   prefs.minimumMinutes = Number(event.target.value);
@@ -2940,7 +2954,7 @@ window.immersedYouTubeFullscreen = enabled => {
   updateFullscreenStudy();
 };
 window.immersedYouTubeFullscreenShortcut = exit => {
-  if (source?.type !== "youtube" || !$("discovery").hidden) return;
+  if (source?.type !== "youtube" || $("watchPage").hidden) return;
   if (exit && selected) closeLookup();
   else if (exit) { if (nativeYouTubeFullscreen) exitVideoFullscreen(); }
   else void toggleFullscreen().catch(error => status(error.message, true));
@@ -3019,7 +3033,7 @@ $("replay").title = "Replay subtitle · R";
 $("replay").setAttribute("aria-keyshortcuts", "R");
 $("replay").onclick = replaySubtitle;
 window.immersedTrackpad = direction => {
-  if (!$("panel").open && $("discovery").hidden && !selected &&
+  if (!$("panel").open && !$("watchPage").hidden && !selected &&
       !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) skip(direction);
 };
 $("previous").onclick = () => skip(-1);
@@ -3162,7 +3176,7 @@ document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.isComposing) return;
   const editing = e.target.isContentEditable || e.target.closest?.('input,textarea,select');
   if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && source && cues.length &&
-      !editing && !$("panel").open && $("discovery").hidden) {
+      !editing && !$("panel").open && !$("watchPage").hidden) {
     e.preventDefault(); findInSubtitles(); return;
   }
   if (e.altKey && !e.ctrlKey && !e.metaKey && ["ArrowLeft", "ArrowRight"].includes(e.key) &&
@@ -3178,7 +3192,7 @@ document.addEventListener("keydown", (e) => {
     !e.metaKey &&
     !e.ctrlKey &&
     !e.altKey &&
-    $("discovery").hidden &&
+    !$("watchPage").hidden &&
     !editing && !$("panel").open
   ) {
     e.preventDefault();
@@ -3202,7 +3216,7 @@ document.addEventListener("keydown", (e) => {
     e.metaKey ||
     e.ctrlKey ||
     $("panel").open ||
-    !$("discovery").hidden
+    $("watchPage").hidden
   )
     return;
   // Let focused controls handle their own Space activation.
@@ -3230,7 +3244,7 @@ const subtitleBoundary = ImmersedSubtitlePlayback.createBoundary();
 let subtitlePauseCue = null, boundarySource = null;
 let last = 0, lastPlayingState = null;
 function tick(t) {
-  if (t - last > 100 && studyVisible() && $("discovery").hidden) {
+  if (t - last > 100 && studyVisible() && !$("watchPage").hidden) {
     last = t;
     const sourceKey = source ? source.type + ":" + source.id : null;
     if (sourceKey !== boundarySource) { boundarySource = sourceKey; subtitleBoundary.reset(); subtitlePauseCue = null; }
@@ -3282,7 +3296,7 @@ applyPreferences();
 
 for (const [id, label, icon] of [
   ["discoverButton", "Discover", "discover"], ["watchButton", "Watch", "watch"],
-  ["netflixButton", "Netflix", "netflix"],
+  ["netflixButton", "Netflix", "netflix"], ["abemaButton", "ABEMA", "abema"],
   ["openFile", "Open file", "folder"], ["libraryButton", "Library", "library"],
   ["wordsButton", "Words", "words"], ["settingsButton", "Settings", "settings"],
   ["findSubtitle", "Find in subtitles", "search"],

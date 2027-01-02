@@ -47,7 +47,7 @@ Hover to pause playback and see readings, dictionary senses and available pitch 
 | Where you watch | How Immersed handles subtitles |
 | --- | --- |
 | **YouTube** | Uses available Japanese source captions or, for media you have permission to use, local Whisper when accessible audio has no usable track. Provider restrictions trigger a cooldown; you can import your own UTF-8 SRT/WebVTT instead. |
-| **ABEMA Live TV** | Discover opens official live channels, news and the timetable in an experimental native Mac browser window or your normal browser. ABEMA controls playback, regions, subscriptions and captions. No broadcast capture, downloads or automated live captions. |
+| **ABEMA Live TV** | The ABEMA tab opens the official ABEMA site, news and timetable inside the Mac app. ABEMA controls playback, regions, subscriptions and captions. No broadcast capture, downloads or automated live captions. |
 | **Netflix** | Uses Netflix’s original subtitles and follows the selected track. Interactive lookup, subtitle seek and transparent fullscreen captions work with compatible playback. [Netflix compatibility](docs/MACOS.md#netflix-original-subtitles) |
 | **Local video and audio** | Reads compatible embedded Japanese captions or generates them from accessible audio. Cached captions and the installed dictionary work offline. [Supported media](docs/MACOS.md#local-video-and-japanese-audiobooks) |
 

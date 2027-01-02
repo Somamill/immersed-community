@@ -95,7 +95,7 @@ test("app update settings expose the direct release independently of Kotoba Atla
   expect(checks).toBe(1);
 });
 
-test("ABEMA official discovery links and local caption import while provider throttles", async ({ page }) => {
+test("ABEMA official links and local caption import while provider throttles", async ({ page }) => {
   let searches=0;
   await page.route("**/api/desktop/search?*",route=>{searches++;return route.fulfill({json:[]});});
   await page.route("**/api/desktop/video-info?*",route=>route.fulfill({status:429,json:{error:"Provider cooldown",code:"youtube_rate_limited"}}));
@@ -106,7 +106,7 @@ test("ABEMA official discovery links and local caption import while provider thr
   await page.locator("#query").fill("https://abema.tv/now-on-air/abema-news?ref=example");
   await page.locator("#query").press("Enter");
   await expect(page.getByRole("heading",{name:"ABEMA Live TV"})).toBeVisible();
-  await expect(page.getByRole("link",{name:"Open selected ABEMA page"})).toHaveAttribute("href","https://abema.tv/now-on-air/abema-news");
+  await expect(page.getByRole("button",{name:"Selected page"})).toHaveAttribute("aria-pressed","true");
   expect(searches).toBe(0);
   await page.locator("#query").fill("https://www.youtube.com/watch?v=aaaaaaaaaaa");
   await page.locator("#query").press("Enter");
@@ -115,20 +115,31 @@ test("ABEMA official discovery links and local caption import while provider thr
   await expect(page.locator("#status")).toHaveText(/Using your imported subtitles|local dictionary is unavailable/i);
 });
 
-test("native ABEMA category dispatches only the official page and keeps local study separate", async ({ page }) => {
-  await page.goto("/");
-  await page.evaluate(() => {
+test("ABEMA opens and closes the inline native player from its own tab", async ({ page }) => {
+  await page.addInitScript(() => {
     const messages: unknown[] = [];
-    Object.defineProperty(window,"webkit",{value:{messageHandlers:{immersed:{postMessage:(m:unknown)=>messages.push(m)}}},configurable:true});
-    Object.defineProperty(window,"abemaTestMessages",{value:messages,configurable:true});
+    Object.defineProperty(window, "webkit", {
+      value: { messageHandlers: { immersed: { postMessage: (message: unknown) => messages.push(message) } } },
+      configurable: true,
+    });
+    Object.defineProperty(window, "abemaTestMessages", { value: messages });
   });
-  await page.locator("#query").fill("https://abema.tv/now-on-air/abema-news?ref=example");
-  await page.locator("#query").press("Enter");
-  await page.getByRole("button",{name:"Open selected ABEMA page · Open in Immersed"}).click();
-  await expect(page.getByRole("link",{name:"Open in browser",exact:true}).first()).toHaveAttribute("href","https://abema.tv/now-on-air/abema-news");
-  await page.getByRole("button",{name:"Study an authorized local media file"}).click();
-  const messages = await page.evaluate(() => (window as unknown as {abemaTestMessages:{action:string;url?:string}[]}).abemaTestMessages);
-  expect(messages.filter(m=>m.action==="openABEMA")).toEqual([{action:"openABEMA",url:"https://abema.tv/now-on-air/abema-news"}]);
-  expect(messages.filter(m=>m.action==="openMedia")).toHaveLength(1);
-  expect(messages.filter(m=>/captionFrame|record|transcribe/.test(m.action))).toHaveLength(0);
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Navigation", exact: true });
+  const abema = nav.getByRole("button", { name: "ABEMA", exact: true });
+  await abema.click();
+  await expect(abema).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#discovery")).toBeHidden();
+  await expect(page.locator("#abemaPlayer")).toBeVisible();
+  await page.getByRole("button", { name: "Program schedule" }).click();
+  await nav.getByRole("button", { name: "Watch", exact: true }).click();
+  await expect(abema).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#watchPage")).toBeVisible();
+  const messages = await page.evaluate(() => (window as unknown as {
+    abemaTestMessages: { action: string; url?: string; height?: number }[];
+  }).abemaTestMessages);
+  const opens = messages.filter(message => message.action === "openABEMA");
+  expect(opens.map(message => message.url)).toEqual(["https://abema.tv/now-on-air/abema-news", "https://abema.tv/timetable"]);
+  expect(opens.every(message => (message.height ?? 0) > 100)).toBe(true);
+  expect(messages.some(message => message.action === "closeABEMA")).toBe(true);
 });

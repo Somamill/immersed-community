@@ -55,12 +55,12 @@
       const url = new URL(input);
       if (url.protocol !== "https:" || url.hostname !== "abema.tv" || url.username || url.password || url.port ||
           !/^\/(?:timetable|now-on-air(?:\/[a-z0-9-]+)?)?$/.test(url.pathname)) return null;
-      return url.origin + url.pathname;
+      return url.origin + (url.pathname === "/now-on-air" ? "/" : url.pathname);
     } catch { return null; }
   }
   const abemaLinks = [
-    ["Live channels", "https://abema.tv/now-on-air"],
     ["ABEMA News", "https://abema.tv/now-on-air/abema-news"],
+    ["ABEMA home", "https://abema.tv/"],
     ["Program schedule", "https://abema.tv/timetable"],
   ];
   const api = { options, queryFor, eligible, score, topics, balanceChannels, abemaURL, abemaLinks };
