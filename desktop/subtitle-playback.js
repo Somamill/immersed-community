@@ -12,7 +12,7 @@
       if (cue.end > end) end = cue.end;
       lastEnd[index] = end;
     }
-    const result = { length: cues.length, sorted, lastEnd };
+    const result = { length: cues.length, sorted, lastEnd, overlapping: null };
     timelines.set(cues, result);
     return result;
   }
@@ -29,9 +29,48 @@
   function activeIndex(cues, time, index = timeline(cues)) {
     if (!Number.isFinite(time)) return -1;
     if (!index.sorted) return cues.findLastIndex(cue => cue.start <= time && time < cue.end);
-    for (let i = lastStartingIndex(cues, time, index); i >= 0 && time < index.lastEnd[i]; i--)
-      if (time < cues[i].end) return i;
-    return -1;
+    const last = lastStartingIndex(cues, time, index);
+    if (last < 0 || time >= index.lastEnd[last]) return -1;
+    // Most playback or short overlaps use the original inexpensive path.
+    if (time < cues[last].end) return last;
+    let prior = last - 1;
+    if (!index.overlapping) {
+      const limit = Math.max(0, last - 16);
+      for (; prior >= limit && time < index.lastEnd[prior]; prior--)
+        if (time < cues[prior].end) return prior;
+      if (prior < 0 || time >= index.lastEnd[prior]) return -1;
+      index.overlapping = buildOverlapIndex(cues);
+    }
+    const overlap = index.overlapping;
+    return rightmostCovering(overlap, time, prior, 1, 0, overlap.leaves);
+  }
+  function buildOverlapIndex(cues) {
+    // Lazily retain maximum end times for ranges of cue indices only when
+    // a long overlap defeats the bounded backward scan.
+    let leaves = 1;
+    while (leaves < cues.length) leaves *= 2;
+    const maxEnd = new Float64Array(leaves * 2).fill(-Infinity);
+    for (let index = 0; index < cues.length; index++) {
+      const end = Number(cues[index].end);
+      if (!Number.isNaN(end)) maxEnd[leaves + index] = end;
+    }
+    for (let node = leaves - 1; node > 0; node--)
+      maxEnd[node] = Math.max(maxEnd[node * 2], maxEnd[node * 2 + 1]);
+    return { maxEnd, leaves };
+  }
+  function rightmostCovering(index, time, last, node, left, right) {
+    if (left > last || index.maxEnd[node] <= time) return -1;
+    if (right - left === 1) return left;
+    const middle = (left + right) >>> 1;
+    const later = rightmostCovering(index, time, last, node * 2 + 1, middle, right);
+    return later >= 0 ? later : rightmostCovering(index, time, last, node * 2, left, middle);
+  }
+  // A live source can close or extend its current cue without adding a row.
+  // Invalidate in this same operation so future seeks never use stale ends.
+  function updateCueEnd(cues, cue, end) {
+    if (cue.end === end) return;
+    cue.end = end;
+    timelines.delete(cues);
   }
   function createBoundary() {
     let previous = null, armed = null, completed = null;
@@ -77,7 +116,7 @@
     const grace = Math.max(normalGrace, Math.min(6, readingTime - (cue.end - cue.start)));
     return !cue.hardEnd && time >= cue.end && time < Math.min(cue.end + grace, next?.start ?? Infinity) ? previous : -1;
   }
-  const api = { createBoundary, activeIndex, readableIndex };
+  const api = { createBoundary, activeIndex, readableIndex, updateCueEnd };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ImmersedSubtitlePlayback = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
