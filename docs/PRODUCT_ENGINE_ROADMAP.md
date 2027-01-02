@@ -81,3 +81,10 @@ The [asbplayer synchronous local-file demo](https://www.youtube.com/watch?v=BSr_
 ## Android and mobile boundary extension
 
 Read [ANDROID_PRODUCT_ROADMAP.md](ANDROID_PRODUCT_ROADMAP.md) for exact existing desktop/service status and prioritized, gated Android-facing tasks. No standalone Android build or store claim for this repo; preserve the separate app/service identity and original implementation task IDs. No source or release changes.
+
+
+## Focused code receipt — 2027-01-02
+
+[Implementation draft #24](https://github.com/Somamill/immersed-community/pull/24), head `eebaee4d50fa9f9fe07740757207a9638435062e`: metadata blocks in malformed WebVTT were interpreted as dialogue when they contained timing-like lines, generating phantom cue text. VTT detection skips header, NOTE blocks and pre-cue STYLE/REGION while retaining post-cue identifiers. Independent public repo patch and regression in `tests/subtitle-playback.test.cjs`; exact baseline returned 4 cues instead of 1, patched pass three assertions (BOM/CRLF and metadata, SRT dialogue NOTE, STYLE ID). Node 24.24.0 focused test only. Next: full `npm run test:mac:node`, local authorized VTT import through desktop server, seek and caption focus, native WebKit smoke. No release or third-party acquisition change.
+
+Existing roadmap task IDs and priorities stay unchanged. This receipt is a scoped reliability fix, not a claim of completed competitor parity or native device validation.
