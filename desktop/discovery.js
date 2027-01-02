@@ -58,12 +58,8 @@
       return url.origin + (url.pathname === "/now-on-air" ? "/" : url.pathname);
     } catch { return null; }
   }
-  const abemaLinks = [
-    ["ABEMA News", "https://abema.tv/now-on-air/abema-news"],
-    ["ABEMA home", "https://abema.tv/"],
-    ["Program schedule", "https://abema.tv/timetable"],
-  ];
-  const api = { options, queryFor, eligible, score, topics, balanceChannels, abemaURL, abemaLinks };
+  const abemaNewsURL = "https://abema.tv/now-on-air/abema-news";
+  const api = { options, queryFor, eligible, score, topics, balanceChannels, abemaURL, abemaNewsURL };
   if (typeof module === "object") module.exports = api;
   else root.ImmersedDiscovery = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

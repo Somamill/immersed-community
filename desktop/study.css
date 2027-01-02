@@ -1307,9 +1307,7 @@ body.abemaMode { display: flex; flex-direction: column; height: 100dvh; overflow
 .abemaMode > header { flex: none; }
 #abemaPage:not([hidden]) {
   display: flex; flex: 1; flex-direction: column; min-height: 0;
-  width: 100%; padding-block: 14px; margin: 0 auto;
+  width: 100%;
 }
-.abemaLinks { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
-.abemaLinks button { min-height: 44px; }
-.abemaLinks button:focus-visible { outline: 2px solid var(--dot-accent); outline-offset: 3px; }
+#abemaStatus { margin: 8px 16px; }
 #abemaPlayer { flex: 1; min-height: 0; }

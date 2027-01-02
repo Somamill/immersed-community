@@ -125,15 +125,15 @@ final class ABEMAPlayer: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { report?("") }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { report?("ABEMA couldn’t load. Select a channel to retry.") }
+        if (error as NSError).code != NSURLErrorCancelled { report?("ABEMA couldn’t load. Reopen the ABEMA tab to retry.") }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        report?("ABEMA couldn’t load. Select a channel to retry.")
+        report?("ABEMA couldn’t load. Reopen the ABEMA tab to retry.")
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        report?("The ABEMA player stopped. Select a channel to reload it.")
+        report?("The ABEMA player stopped. Reopen the ABEMA tab to reload it.")
     }
 }
 

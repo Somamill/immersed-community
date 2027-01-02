@@ -2483,19 +2483,8 @@ function showABEMA(pasted = null) {
   searchGeneration++;
   discoveryPaint = null;
   const native = !!window.webkit?.messageHandlers?.immersed;
-  const destinations = pasted ? [["Selected page", pasted], ...ImmersedDiscovery.abemaLinks] : ImmersedDiscovery.abemaLinks;
-  function open(url) {
-    for (const control of $("abemaLinks").children)
-      control.setAttribute("aria-pressed", String(control.dataset.url === url));
-    window.immersedABEMAStatus(native ? "Loading ABEMA…" : "The inline ABEMA player is available in Immersed for macOS.");
-    if (native) abemaCommand("openABEMA", { url, ...abemaFrame() });
-  }
-  $("abemaLinks").replaceChildren(...destinations.map(([label, url]) => {
-    const control = button(label, () => open(url));
-    control.dataset.url = url;
-    return control;
-  }));
-  open(pasted ?? ImmersedDiscovery.abemaLinks[0][1]);
+  window.immersedABEMAStatus(native ? "Loading ABEMA…" : "The inline ABEMA player is available in Immersed for macOS.");
+  if (native) abemaCommand("openABEMA", { url: pasted ?? ImmersedDiscovery.abemaNewsURL, ...abemaFrame() });
 }
 $("abemaButton").onclick = () => showABEMA();
 $("discoverTopicsButton").onclick = () => showDiscovery();
