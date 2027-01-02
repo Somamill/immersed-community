@@ -65,7 +65,7 @@ final class ABEMAPlayer: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard address.utf8.count <= 2048, let url = URL(string: address), Self.isOfficial(url),
               url.query == nil, url.fragment == nil,
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
-              path.range(of: #"^/(timetable|now-on-air/[a-z0-9-]+)?$"#, options: .regularExpression) != nil else { return }
+              path.range(of: #"^/(timetable|now-on-air/[a-z0-9-]+|video/(title|episode)/[a-z0-9_-]+|channels/[a-z0-9-]+/slots/[a-zA-Z0-9_-]+)?$"#, options: .regularExpression) != nil else { return }
         if view == nil {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()

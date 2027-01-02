@@ -225,4 +225,4 @@ See [Google’s desktop OAuth guide](https://developers.google.com/identity/prot
 
 ## ABEMA Live TV
 
-Select **ABEMA** beside **Netflix** to open ABEMA News inside Immersed. Use the tab controls for the timetable or the ABEMA home page. You can also paste an official ABEMA live channel URL into the search box. Older links to the generic live page open ABEMA home. ABEMA manages playback, subscriptions, availability, and captions. [ABEMA supported devices](https://help.abema.tv/hc/ja/articles/360013743211) · [Availability outside Japan](https://help.abema.tv/hc/ja/articles/360013447232).
+Select **ABEMA** beside **Netflix** to open ABEMA News inside Immersed. Use the tab controls for the timetable or the ABEMA home page. You can also paste an official ABEMA channel, title, or episode URL into the search box. Older links to the generic live page open ABEMA home. ABEMA manages playback, subscriptions, availability, and captions. [ABEMA supported devices](https://help.abema.tv/hc/ja/articles/360013743211) · [Availability outside Japan](https://help.abema.tv/hc/ja/articles/360013447232).

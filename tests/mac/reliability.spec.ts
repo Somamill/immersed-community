@@ -132,6 +132,9 @@ test("ABEMA opens and closes the inline native player from its own tab", async (
   await expect(page.locator("#discovery")).toBeHidden();
   await expect(page.locator("#abemaPlayer")).toBeVisible();
   await page.getByRole("button", { name: "Program schedule" }).click();
+  await page.locator("#query").fill("https://abema.tv/video/episode/19-174_s1_p1?ref=example");
+  await page.locator("#query").press("Enter");
+  await expect(page.getByRole("button", { name: "Selected page" })).toHaveAttribute("aria-pressed", "true");
   await nav.getByRole("button", { name: "Watch", exact: true }).click();
   await expect(abema).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#watchPage")).toBeVisible();
@@ -139,7 +142,7 @@ test("ABEMA opens and closes the inline native player from its own tab", async (
     abemaTestMessages: { action: string; url?: string; height?: number }[];
   }).abemaTestMessages);
   const opens = messages.filter(message => message.action === "openABEMA");
-  expect(opens.map(message => message.url)).toEqual(["https://abema.tv/now-on-air/abema-news", "https://abema.tv/timetable"]);
+  expect(opens.map(message => message.url)).toEqual(["https://abema.tv/now-on-air/abema-news", "https://abema.tv/timetable", "https://abema.tv/video/episode/19-174_s1_p1"]);
   expect(opens.every(message => (message.height ?? 0) > 100)).toBe(true);
   expect(messages.some(message => message.action === "closeABEMA")).toBe(true);
 });

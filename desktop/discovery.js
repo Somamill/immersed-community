@@ -54,7 +54,7 @@
     try {
       const url = new URL(input);
       if (url.protocol !== "https:" || url.hostname !== "abema.tv" || url.username || url.password || url.port ||
-          !/^\/(?:timetable|now-on-air(?:\/[a-z0-9-]+)?)?$/.test(url.pathname)) return null;
+          !/^\/(?:timetable|now-on-air(?:\/[a-z0-9-]+)?|video\/(?:title|episode)\/[a-z0-9_-]+|channels\/[a-z0-9-]+\/slots\/[a-zA-Z0-9_-]+)?$/.test(url.pathname)) return null;
       return url.origin + (url.pathname === "/now-on-air" ? "/" : url.pathname);
     } catch { return null; }
   }

@@ -76,6 +76,10 @@ test("provider-wide throttling preserves imported and cached captions", {timeout
  now+=120000;
  assert.equal(gate.record(youtubeAccessFailure("sign in to confirm you're not a bot")).retryAt,now+900000);
  const {abemaURL,abemaLinks}=require("../desktop/discovery.js");
+ assert.equal(abemaURL("https://abema.tv/video/episode/19-174_s1_p1?ref=example"), "https://abema.tv/video/episode/19-174_s1_p1");
+ assert.equal(abemaURL("https://abema.tv/video/title/19-174"), "https://abema.tv/video/title/19-174");
+ assert.equal(abemaURL("https://abema.tv/channels/news-plus/slots/B2fq6DCqxTbmTV"), "https://abema.tv/channels/news-plus/slots/B2fq6DCqxTbmTV");
+ assert.equal(abemaURL("https://abema.tv/video/episode/one/two"), null);
  assert.equal(abemaURL("https://abema.tv/now-on-air"), "https://abema.tv/");
  for(const [,url] of abemaLinks) assert.equal(abemaURL(url),url);
  for(const url of ["http://abema.tv/now-on-air","https://abema.tv.evil.test/now-on-air","https://user@abema.tv/now-on-air","https://abema.tv:444/now-on-air","https://abema.tv/oauth","https://abema.tv/now-on-air/%2e%2e/other"]) assert.equal(abemaURL(url),null);
