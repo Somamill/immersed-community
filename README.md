@@ -107,3 +107,5 @@ To update a stable install, run `brew update` and `brew upgrade Somamill/immerse
 Questions, ideas and bug reports are welcome. [Email Max](mailto:max@miller-max.com?subject=Immersed%20feedback) to open a draft, or [open a GitHub issue](https://github.com/Somamill/immersed-community/issues/new/choose).
 
 [Support Max on Ko-fi](https://ko-fi.com/somamill) · [Max’s dot. profile on Reddit](https://www.reddit.com/user/dot-app/)
+
+© 2027 Max Miller
