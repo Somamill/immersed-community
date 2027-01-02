@@ -4,6 +4,10 @@ Dates use Asia/Tokyo. Each released update has a matching Git tag and GitHub Rel
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep the active Discover page cached during slow metadata verification, and drop unstarted checks for evicted pages to bound work during repeated topic changes.
+
 ## [1.1.1] - 2026-12-20
 
 Improve automatic subtitle recovery
