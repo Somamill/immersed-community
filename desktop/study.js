@@ -376,6 +376,7 @@ function stopMedia() {
   coverageTokens = [];
   $("understanding").hidden = true;
   $("download").hidden = true;
+  $("importSubtitles").hidden = true;
   if (nativeYouTubeFullscreen) exitVideoFullscreen();
   restoreFullscreenStudy();
   if (document.fullscreenElement) void document.exitFullscreen();
@@ -554,6 +555,7 @@ async function loadVideo(id, title, startAt = null, fromJapaneseDiscovery = fals
   showWatch();
   stopMedia();
   source = { type: "youtube", id, title: title || id };
+  $("importSubtitles").hidden = false;
   const generation = requestGeneration;
   status("Checking original language…");
   let cached;
@@ -878,6 +880,20 @@ window.immersedWindowVisibility = visible => {
   studyVisibilityChanged();
 };
 $("retrySubtitles").onclick = () => void beginTranscript(true);
+$("importSubtitles").onclick = () => $("subtitleFile").click();
+$("subtitleFile").onchange = async event => {
+  const file = event.target.files?.[0], id = source?.type === "youtube" ? source.id : null;
+  event.target.value = "";
+  if (!file || !id) return;
+  const generation = requestGeneration;
+  if (file.size > 10000000 || !/\.(srt|vtt)$/i.test(file.name)) {
+    status("Choose a UTF-8 SRT or WebVTT file smaller than 10 MB.", true); return;
+  }
+  try {
+    const data = await api("desktop/transcript-import",{videoId:id},"POST",file);
+    if (generation === requestGeneration && source?.id === id) void beginTranscript(false,0,data);
+  } catch (error) { if (generation === requestGeneration) status(error.message,true); }
+};
 async function beginTranscript(retry = false, retries = 0, cached = null, at = currentTime()) {
   if (!source || !["youtube", "local"].includes(source.type)) return;
   stopTranscriptRequest();
@@ -981,7 +997,7 @@ async function pollTranscript(watch, initial = null) {
     speechProgress(data);
     if (data.status === "ready") {
       watch.finished = true;
-      status("");
+      status(data.imported ? "Using your imported subtitles." : "");
       watch.original = data.source === "youtube-asr" && source?.type === "youtube";
       watch.checked = new Set();
       void sampleCoverage();
@@ -2408,7 +2424,7 @@ function showWatch() {
   $("fullscreen").disabled = false;
   searchGeneration++;
 }
-function showDiscovery(query = discoveryQuery) {
+function enterDiscovery() {
   speechProgress();
   if (nativeYouTubeFullscreen || document.fullscreenElement) exitVideoFullscreen();
   closePanel();
@@ -2419,8 +2435,11 @@ function showDiscovery(query = discoveryQuery) {
   $("discoverButton").setAttribute("aria-pressed", "true");
   $("watchButton").setAttribute("aria-pressed", "false");
   $("fullscreen").disabled = true;
+}
+function showDiscovery(query = discoveryQuery) {
+  enterDiscovery();
   $("discoveryTopics").hidden = false;
-  selectDiscoverySection(false);
+  selectDiscoverySection("explore");
   for (const topic of $("discoveryTopics").children)
     topic.setAttribute("aria-pressed", String(topic.textContent === discoveryTopic));
   void searchYouTube(query);
@@ -2430,12 +2449,42 @@ for (const [name, [query]] of discoveryTopics) {
   topic.setAttribute("aria-pressed", "false");
   $("discoveryTopics").append(topic);
 }
-function selectDiscoverySection(subscriptions) {
-  $("discoverTopicsButton").setAttribute("aria-pressed", String(!subscriptions));
-  $("discoverSubscriptionsButton").setAttribute("aria-pressed", String(subscriptions));
-  $("refreshDiscovery").hidden = subscriptions;
-  $("discoveryBrowseControls").hidden = subscriptions;
+function selectDiscoverySection(section) {
+  $("discoverTopicsButton").setAttribute("aria-pressed", String(section === "explore"));
+  $("discoverSubscriptionsButton").setAttribute("aria-pressed", String(section === "subscriptions"));
+  $("discoverABEMAButton").setAttribute("aria-pressed", String(section === "abema"));
+  $("refreshDiscovery").hidden = section !== "explore";
+  $("discoveryBrowseControls").hidden = section !== "explore";
 }
+function showABEMA(pasted = null) {
+  enterDiscovery();
+  discoveryRequest?.abort();
+  searchGeneration++;
+  discoveryPaint = null;
+  selectDiscoverySection("abema");
+  const body = $("discoveryBody");
+  const bridge = window.webkit?.messageHandlers?.immersed;
+  body.replaceChildren(el("h2","ABEMA Live TV"), el("p",bridge
+    ? "Try the experimental built-in ABEMA viewer, or open a channel in your browser. ABEMA controls playback, region availability, subscriptions and captions."
+    : "Open live Japanese TV in your browser. ABEMA controls playback, region availability, subscriptions and captions.","hint"));
+  body.append(el("p","Live automatic subtitles are unavailable for ABEMA. For media you have permission to process, use the local speech engine or an authorized subtitle file.","hint"));
+  const list = el("ul");
+  for (const [label,url] of [...(pasted ? [["Open selected ABEMA page",pasted]] : []), ...ImmersedDiscovery.abemaLinks]) {
+    const link = el("a",label,"creditLink"); link.href = url;
+    const row = el("li");
+    if (bridge) {
+      const open = button(label + " · Open in Immersed", () => {
+        const safe = ImmersedDiscovery.abemaURL(url);
+        if (safe) bridge.postMessage({action:"openABEMA",url:safe});
+      });
+      row.append(open, document.createTextNode(" "), link);
+      link.textContent = "Open in browser";
+    } else row.append(link);
+    list.append(row);
+  }
+  body.append(list, button("Study an authorized local media file", () => { showWatch(); $("openFile").click(); }));
+}
+$("discoverABEMAButton").onclick = () => showABEMA();
 $("discoverTopicsButton").onclick = () => showDiscovery();
 $("discoveryLength").onchange = event => {
   prefs.minimumMinutes = Number(event.target.value);
@@ -2451,7 +2500,7 @@ async function showSubscriptions() {
   const { signal } = controller;
   searchGeneration++;
   discoveryPaint = null;
-  selectDiscoverySection(true);
+  selectDiscoverySection("subscriptions");
   $("discoveryTopics").hidden = true;
   const body = $("discoveryBody"), heading = el("h2", "Subscriptions");
   const status = el("p", "Loading subscriptions…", "hint");
@@ -2836,6 +2885,8 @@ $("search").onsubmit = (e) => {
   e.preventDefault();
   const value = $("query").value.trim(),
     id = idFrom(value);
+const abema = ImmersedDiscovery.abemaURL(value);
+  if (abema) { $("query").value = ""; showABEMA(abema); return; }
 if (ImmersedNetflix.netflixURL(value)) { $("query").value = ""; openNetflix(value); return; }
   if (id) {
     closePanel();
