@@ -129,9 +129,16 @@ function createAnki({ request = fetch, key = process.env.IMMERSED_ANKI_KEY } = {
     return { status: "added", id: result.noteId };
   }
   // Serialize writes so a retry cannot race a still-running request in this service.
+  const maxPendingExports = 4;
+  let pendingExports = 0;
   let exportQueue = Promise.resolve();
   function submit(draft) {
-    const next = exportQueue.then(() => exportNote(draft));
+    if (pendingExports >= maxPendingExports)
+      return Promise.reject(Error("Wait for the current Anki exports to finish, then retry."));
+    pendingExports++;
+    const next = exportQueue.then(() => exportNote(draft)).finally(() => {
+      pendingExports--;
+    });
     exportQueue = next.catch(() => {});
     return next;
   }
