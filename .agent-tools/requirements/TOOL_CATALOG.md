@@ -79,6 +79,17 @@ The recipe preserves aspect ratio, avoids enlarging the source, prints the outpu
 | [k6](https://grafana.com/docs/k6/latest/), [Supabase CLI](https://github.com/supabase/cli) | Check an approved local service under load or validate a project using local Supabase. |
 | [Defold](https://defold.com/manuals/bob/), [Bevy](https://bevy.org/) | Optional engines for projects that choose Lua or Rust respectively. |
 
+## Native visual checks and motion
+
+Use the [native snapshot recipe](https://github.com/Somamill/dot-brand-kit/blob/main/tools/native-snapshots/README.md) to compare PNGs captured from approved iPhone and iPad test fixtures. Keep references in the owning app at the same device, runtime, appearance, text size, locale and fixture state. Store only approved test data. Have the native UI test assert that the intended screen is ready before capturing it. Approve visual changes before updating the reference. Inspect motion and interaction separately on the relevant device.
+
+| Feature | Where to use it | Local verification |
+| --- | --- | --- |
+| [SwiftUI shaders](https://developer.apple.com/documentation/swiftui/shader) | Use a small Metal shader for a specific material, transition or image treatment. Keep an ordinary SwiftUI presentation available with Reduce Motion enabled and gate newer APIs to the app's deployment target. | Review light and dark appearance and motion. Profile the actual effect on a supported physical device. |
+| [Lottie iOS](https://github.com/airbnb/lottie-ios) | Add the open-source Lottie runtime only to a target with an approved, bundled vector animation. Pin the Swift package in the app and retain the editable art and its license. | Test normal playback, Reduce Motion, missing-asset fallback and app backgrounding. Prefer native SwiftUI motion for basic transitions. |
+| [SpriteKit](https://developer.apple.com/documentation/spritekit) | Use a focused 2D scene for a playful or interactive feature and embed it with SwiftUI's SpriteView. Keep semantic controls and navigation in SwiftUI. | Verify resize, pause/resume and deterministic fixture rendering on iPhone and iPad. |
+| [RealityKit](https://developer.apple.com/documentation/realitykit) | Use a focused 3D visualization with an optimized, cleared model and an ordinary native fallback when 3D is unavailable. Gate the chosen SwiftUI and RealityKit APIs by OS availability. | Check loading, interaction and memory on a device. Verify camera and AR behavior on supported hardware. |
+
 ## Installed development workflows
 
 Load the installed `gh` skill for GitHub CLI work, `build-run-debug` alongside the
